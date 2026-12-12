@@ -229,11 +229,8 @@
                 <input v-model="editForm.phone" type="tel" class="edit-input"></label>
               <label class="block"><span class="text-xs text-gray-400">日期</span>
                 <input v-model="editForm.date" type="date" class="edit-input"></label>
-              <label class="block"><span class="text-xs text-gray-400">同步狀態</span>
-                <select v-model="editForm.syncStatus" class="edit-input">
-                  <option value="等待同步">等待同步</option>
-                  <option v-if="editForm.syncStatus && editForm.syncStatus!=='等待同步'" :value="editForm.syncStatus">{{ editForm.syncStatus }}</option>
-                </select></label>
+              <label class="block"><span class="text-xs text-gray-400">同步狀態（儲存自動變更）</span>
+                <input value="儲存後自動設為等待同步" disabled class="edit-input text-gray-400"></label>
             </div>
             <div>
               <span class="text-xs text-gray-400">地址</span>
@@ -904,7 +901,7 @@ createApp({
         }
       });
       const syncHeader = headerMap.status || '同步狀態';
-      payloadData[syncHeader] = f.syncStatus || '等待同步';
+      payloadData[syncHeader] = '等待同步'; /* 儲存時自動設等待同步，觸發行事曆同步 */
       try{
         await fetch(CONFIG.OFFICIAL.url, {
           method:'POST', mode:'no-cors',
