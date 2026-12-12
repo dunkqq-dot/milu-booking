@@ -413,8 +413,10 @@
                 });
 
                 const fillFullPayment = () => {
-                    if (isEditing.value) editForm.value.receivedPrice = editForm.value.rawPrice;
-                    else if (selectedOrder.value) selectedOrder.value.receivedPrice = selectedOrder.value.rawPrice;
+                    if (!selectedOrder.value) return;
+                    if (!isEditing.value) startEdit();
+                    editForm.value.receivedPrice = editForm.value.rawPrice;
+                    
                 };
 
                 const calculateDaysDiff = (dateStr) => {
@@ -527,6 +529,8 @@
                             else if (serviceName.includes('後車廂')) serviceName = '後車廂佈置';
                             else if (serviceName.includes('外送')) serviceName = '氣球外送';
                             else if (serviceName.includes('佈置')) serviceName = '專人佈置';
+                            const sheetNameFromApi = item[item.length - 1];
+                            if (['專人佈置', '後車廂佈置', '工作室取貨', '氣球外送'].includes(sheetNameFromApi)) serviceName = sheetNameFromApi;
 
                             const rawStatus = (item[10] || '').trim();
                             let status = 'UNPAID';
@@ -566,7 +570,14 @@
                     loading.value = false;
                 };
 
-                const getStatusText = (status, isEnglish = false) => {
+                const verifySavedAmount = async (oid, service, price, received) => {
+                    await new Promise(resolve => setTimeout(resolve, 3000));
+                    await fetchData();
+                    const checked = reservations.value.find(r => r.oid === oid && r.service === service) || reservations.value.find(r => r.oid === oid);
+                    return !!checked && parseMoney(checked.rawPrice) === parseMoney(price) && parseMoney(checked.receivedPrice) === parseMoney(received);
+                };
+
+           const getStatusText = (status, isEnglish = false) => {
                     if (isEnglish) return status === 'CONFIRMED' ? 'PAYMENT CONFIRMED' : (status === 'COMPLETED' ? 'ORDER COMPLETED' : 'WAITING FOR PAYMENT');
                     return status === 'CONFIRMED' ? '已付款' : (status === 'COMPLETED' ? '已完成' : (status === 'CANCELED' ? '已取消' : (status === 'REFUNDED' ? '已退款' : (status === 'WAITING_PAYMENT' ? '等待匯款' : '未付款'))));
                 };
@@ -819,7 +830,9 @@
                                 else if (actionType === 'REFUND') order.status = 'REFUNDED';
                                 else if (actionType === 'RESTORE') order.status = 'UNPAID';
                                 
-                                Swal.fire('成功', hasUserId ? '通知已送出！' : '資料已更新！', 'success');
+                                const verified = await verifySavedAmount(order.oid, order.service, price, received);
+                                if (verified) Swal.fire('成功', hasUserId ? '通知已送出！' : '資料已更新！', 'success');
+                                else Swal.fire('錯誤', '儲存可能失敗，請重試', 'error');
                             } catch (e) { Swal.fire('錯誤', '處理失敗：' + e.message, 'error'); }
                         }
                     });
@@ -917,7 +930,9 @@
                         selectedOrder.value.rawPrice = parseMoney(editForm.value.rawPrice);
                         selectedOrder.value.receivedPrice = parseMoney(editForm.value.receivedPrice);
                         isEditing.value = false;
-                        Swal.fire('成功', canNotify ? '資料已更新並發送通知！' : '資料已更新 (未發送通知)', 'success');
+                        const verified = await verifySavedAmount(order.oid, order.service, price, received);
+                        if (verified) Swal.fire('成功', canNotify ? '資料已更新並發送通知！' : '資料已更新 (未發送通知)', 'success');
+                        else Swal.fire('錯誤', '儲存可能失敗，請重試', 'error');
                     } catch (e) { 
                         // 這個 catch 現在只會捕捉程式邏輯錯誤，而不會捕捉被忽略的網路錯誤
                         Swal.fire('錯誤', e.message, 'error'); 
