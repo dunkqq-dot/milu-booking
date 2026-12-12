@@ -39,6 +39,25 @@
     </div>
   </header>
 
+  <!-- 今日總覽 -->
+  <div class="bg-white border-b border-gray-100 px-3 py-2 flex gap-2 overflow-x-auto shrink-0 text-center">
+    <button @click="summaryFilter('today')" class="flex-1 min-w-[76px] rounded-xl py-1.5 transition" :class="summaryActive==='today' ? 'bg-milu-gold text-white' : 'bg-gray-50 hover:bg-gray-100'">
+      <div class="text-lg font-black leading-tight">{{ summary.today }}</div><div class="text-[10px] opacity-70">今天</div>
+    </button>
+    <button @click="summaryFilter('tomorrow')" class="flex-1 min-w-[76px] rounded-xl py-1.5 transition" :class="summaryActive==='tomorrow' ? 'bg-milu-gold text-white' : 'bg-gray-50 hover:bg-gray-100'">
+      <div class="text-lg font-black leading-tight">{{ summary.tomorrow }}</div><div class="text-[10px] opacity-70">明天</div>
+    </button>
+    <button @click="summaryFilter('unpicked')" class="flex-1 min-w-[76px] rounded-xl py-1.5 transition" :class="summaryActive==='unpicked' ? 'bg-red-500 text-white' : 'bg-red-50 text-red-600 hover:bg-red-100'">
+      <div class="text-lg font-black leading-tight">{{ summary.unpicked }}</div><div class="text-[10px] opacity-70">未撿取</div>
+    </button>
+    <button @click="summaryFilter('unquoted')" class="flex-1 min-w-[76px] rounded-xl py-1.5 transition" :class="summaryActive==='unquoted' ? 'bg-orange-500 text-white' : 'bg-orange-50 text-orange-600 hover:bg-orange-100'">
+      <div class="text-lg font-black leading-tight">{{ summary.unquoted }}</div><div class="text-[10px] opacity-70">待報價</div>
+    </button>
+    <button @click="summaryFilter('unpaid')" class="flex-1 min-w-[110px] rounded-xl py-1.5 transition" :class="summaryActive==='unpaid' ? 'bg-red-500 text-white' : 'bg-red-50 text-red-600 hover:bg-red-100'">
+      <div class="text-lg font-black leading-tight">NT$ {{ formatMoney(summary.unpaidAmount) }}</div><div class="text-[10px] opacity-70">未收款（{{ summary.unpaid }} 筆）</div>
+    </button>
+  </div>
+
   <div class="flex flex-1 min-h-0">
     <!-- 左側欄：搜尋/分類/狀態/月曆/列表 -->
     <aside class="w-full md:w-[380px] shrink-0 bg-white border-r border-gray-200 flex-col min-h-0"
@@ -105,7 +124,7 @@
           <i class="fa-regular fa-folder-open text-2xl mb-2 opacity-50 block"></i>沒有符合條件的訂單
         </div>
         <div v-for="o in filteredList" :key="o._key" @click="select(o)"
-             class="p-3.5 rounded-xl cursor-pointer bg-white border border-transparent hover:border-gray-200 card-shadow transition"
+             class="p-3.5 rounded-xl cursor-pointer bg-white border border-transparent hover:border-gray-200 card-shadow transition border-l-4" :style="{borderLeftColor: priorityColor(o)}"
              :class="{'active-item': selected && selected._key===o._key}">
           <div class="flex items-center gap-1.5 mb-1.5">
             <span class="text-xs font-mono text-gray-400 bg-gray-100 px-1 rounded">#{{ o.id || '—' }}</span>
@@ -697,6 +716,40 @@ createApp({
     const cutoff = computed(()=>{ const d=new Date(); d.setDate(d.getDate()-30); return d.toLocaleDateString('en-CA'); });
     const baseList = computed(()=> orders.value.filter(o =>
       !(o._src==='OFFICIAL' && !isPaid(o)) && (showAll.value || !o.date || o.date >= cutoff.value)));
+    const summaryActive = ref('');
+    const summary = computed(()=>{
+      const today = new Date().toLocaleDateString('en-CA');
+      const tm = new Date(); tm.setDate(tm.getDate()+1);
+      const tomorrow = tm.toLocaleDateString('en-CA');
+      const act = baseList.value.filter(o=>!/已取消|已完成/.test(o.payment||''));
+      const unpaidList = act.filter(o=>o._src==='MILU' && o.amount>0 && o.balance>0);
+      return {
+        today: act.filter(o=>o.date===today).length,
+        tomorrow: act.filter(o=>o.date===tomorrow).length,
+        unpicked: act.filter(o=>o.picking==='未撿取' && o.date>=today).length,
+        unquoted: act.filter(o=>o._src==='MILU' && !(o.amount>0)).length,
+        unpaid: unpaidList.length,
+        unpaidAmount: unpaidList.reduce((sum,o)=>sum+o.balance,0)
+      };
+    });
+    const summaryFilter = (key) => {
+      if(summaryActive.value===key){ summaryActive.value=''; filterDate.value=''; statusTab.value='ALL'; return; }
+      summaryActive.value = key;
+      const today = new Date().toLocaleDateString('en-CA');
+      const tm = new Date(); tm.setDate(tm.getDate()+1);
+      if(key==='today') filterDate.value = today;
+      else if(key==='tomorrow') filterDate.value = tm.toLocaleDateString('en-CA');
+      else { filterDate.value=''; }
+      statusTab.value = key==='unpaid' ? 'UNPAID' : 'ALL';
+    };
+    const priorityColor = (o) => {
+      if(/已取消/.test(o.payment||'')) return '#E5E7EB';
+      if(o.picking==='未撿取') return '#EF4444';
+      if(o._src==='MILU' && !(o.amount>0)) return '#F97316';
+      if(o.amount>0 && o.balance>0) return '#F59E0B';
+      if(o.picking==='已備貨') return '#EAB308';
+      return '#22C55E';
+    };
     const statusCounts = computed(()=>({
       ALL: baseList.value.length,
       UNPAID: baseList.value.filter(o=>!isPaid(o)&&!/已取消/.test(o.payment)).length,
@@ -708,6 +761,8 @@ createApp({
       if(statusTab.value==='UNPAID') r = r.filter(o=>!isPaid(o)&&!/已取消/.test(o.payment));
       if(statusTab.value==='PAID') r = r.filter(isPaid);
       if(filterDate.value) r = r.filter(o=>o.date===filterDate.value);
+      if(summaryActive.value==='unpicked') r = r.filter(o=>o.picking==='未撿取');
+      if(summaryActive.value==='unquoted') r = r.filter(o=>o._src==='MILU' && !(o.amount>0));
       if(searchQuery.value){
         const q = searchQuery.value.toLowerCase();
         r = r.filter(o=> [o.id,o.name,o.phone,o.lineName||''].some(v=>String(v).toLowerCase().includes(q)));
