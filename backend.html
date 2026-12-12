@@ -54,7 +54,7 @@
       <div class="text-lg font-black leading-tight">{{ summary.unquoted }}</div><div class="text-[10px] opacity-70">待報價</div>
     </button>
     <button @click="summaryFilter('unpaid')" class="flex-1 min-w-[110px] rounded-xl py-1.5 transition" :class="summaryActive==='unpaid' ? 'bg-red-500 text-white' : 'bg-red-50 text-red-600 hover:bg-red-100'">
-      <div class="text-lg font-black leading-tight">NT$ {{ formatMoney(summary.unpaidAmount) }}</div><div class="text-[10px] opacity-70">未收款（{{ summary.unpaid }} 筆）</div>
+      <div class="text-lg font-black leading-tight">{{ summary.unpaid }}</div><div class="text-[10px] opacity-70">未收款/尾款</div>
     </button>
   </div>
 
@@ -740,7 +740,7 @@ createApp({
       if(key==='today') filterDate.value = today;
       else if(key==='tomorrow') filterDate.value = tm.toLocaleDateString('en-CA');
       else { filterDate.value=''; }
-      statusTab.value = key==='unpaid' ? 'UNPAID' : 'ALL';
+      statusTab.value = 'ALL';
     };
     const priorityColor = (o) => {
       if(/已取消/.test(o.payment||'')) return '#E5E7EB';
@@ -763,6 +763,7 @@ createApp({
       if(filterDate.value) r = r.filter(o=>o.date===filterDate.value);
       if(summaryActive.value==='unpicked') r = r.filter(o=>o.picking==='未撿取');
       if(summaryActive.value==='unquoted') r = r.filter(o=>o._src==='MILU' && !(o.amount>0));
+      if(summaryActive.value==='unpaid') r = r.filter(o=>o._src==='MILU' && o.amount>0 && o.balance>0 && !/已取消|已完成/.test(o.payment||''));
       if(searchQuery.value){
         const q = searchQuery.value.toLowerCase();
         r = r.filter(o=> [o.id,o.name,o.phone,o.lineName||''].some(v=>String(v).toLowerCase().includes(q)));
