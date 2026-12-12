@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MILU 整合後台</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
+<style>
+  body{font-family:'Noto Sans TC',system-ui,sans-serif;background:#F9F9F9}
+  .text-milu-gold{color:#C69C6D}.bg-milu-gold{background:#C69C6D}.border-milu-gold{border-color:#C69C6D}
+  .card-shadow{box-shadow:0 1px 4px rgba(0,0,0,.06)}
+  .active-item{border-color:#C69C6D!important;background:#FDF9F3!important}
+  .skeleton{animation:pulse 1.4s ease-in-out infinite;background:#eee;border-radius:.75rem}
+  @keyframes pulse{0%,100%{opacity:.5}50%{opacity:1}}
+  ::-webkit-scrollbar{width:6px;height:6px}::-webkit-scrollbar-thumb{background:#ddd;border-radius:3px}
+</style>
+</head>
+<body>
+<div id="app" class="h-screen flex flex-col">
+  <!-- 頂欄 -->
+  <header class="bg-white border-b border-gray-200 px-4 py-2.5 flex items-center gap-3 shrink-0 z-20">
+    <h1 class="text-lg font-bold text-milu-gold tracking-wide">MILU ADMIN</h1>
+    <span class="text-xs text-gray-400 hidden sm:inline">整合後台（唯讀）</span>
+    <div class="ml-auto flex items-center gap-2 text-[11px]">
+      <span v-for="s in sourceList" :key="s.id" class="px-2 py-1 rounded-full border"
+        :class="sysStatus[s.id].state==='ok' ? 'bg-green-50 text-green-600 border-green-100' : sysStatus[s.id].state==='error' ? 'bg-red-50 text-red-500 border-red-100' : 'bg-gray-50 text-gray-400 border-gray-100'">
+        {{ s.name }}：{{ sysStatus[s.id].state==='ok' ? sysStatus[s.id].count+' 筆' : sysStatus[s.id].state==='error' ? '連線失敗' : '載入中…' }}
+      </span>
+      <span v-if="lastUpdated" class="text-gray-300 hidden md:inline">更新 {{ lastUpdated }}</span>
+      <button @click="fetchAll(false)" class="text-gray-400 hover:text-milu-gold px-1" title="手動更新">
+        <i class="fa-solid fa-rotate-right" :class="{'fa-spin': loadingAny}"></i>
+      </button>
+    </div>
+  </header>
+
+  <div class="flex flex-1 min-h-0">
+    <!-- 左側欄：搜尋/分類/狀態/月曆/列表 -->
+    <aside class="w-full md:w-[380px] shrink-0 bg-white border-r border-gray-200 flex-col min-h-0"
+           :class="selected ? 'hidden md:flex' : 'flex'">
+      <div class="p-3 space-y-2.5 border-b border-gray-100 bg-[#F9F7F2] shrink-0">
+        <div class="relative">
+          <i class="fa-solid fa-magnifying-glass absolute left-3 top-2.5 text-gray-300 text-xs"></i>
+          <input v-model="searchQuery" type="text" placeholder="搜尋編號、姓名、電話…"
+                 class="w-full pl-8 pr-7 py-2 text-sm bg-white border border-gray-200 rounded-lg focus:outline-none focus:border-milu-gold">
+          <button v-if="searchQuery" @click="searchQuery=''" class="absolute right-2 top-2 text-gray-300 hover:text-gray-500"><i class="fa-solid fa-times"></i></button>
+        </div>
+        <div class="flex gap-1.5 overflow-x-auto pb-0.5">
+          <button v-for="c in categories" :key="c" @click="category=c"
+                  class="px-2.5 py-1.5 text-xs font-bold rounded-lg whitespace-nowrap transition"
+                  :class="category===c ? 'bg-milu-gold text-white' : 'bg-white text-gray-500 border border-gray-200'">{{ c }}</button>
+        </div>
+        <div class="flex gap-1.5">
+          <button v-for="t in statusTabs" :key="t.key" @click="statusTab=t.key"
+                  class="flex-1 py-1.5 text-xs font-bold rounded-lg transition"
+                  :class="statusTab===t.key ? 'bg-white shadow-sm border text-milu-gold' : 'text-gray-400 bg-gray-50'">
+            {{ t.label }} <span class="font-mono">{{ statusCounts[t.key] }}</span>
+          </button>
+        </div>
+        <!-- 小月曆 -->
+        <div class="bg-white p-2 rounded-lg border border-gray-200">
+          <div class="flex justify-between items-center px-1 pb-1">
+            <button @click="moveMonth(-1)" class="text-gray-400 hover:text-milu-gold px-1"><i class="fa-solid fa-chevron-left text-xs"></i></button>
+            <span class="text-xs font-bold text-gray-600">{{ calYear }}年 {{ calMonth+1 }}月</span>
+            <button @click="moveMonth(1)" class="text-gray-400 hover:text-milu-gold px-1"><i class="fa-solid fa-chevron-right text-xs"></i></button>
+          </div>
+          <div class="grid grid-cols-7 text-center text-[10px] text-gray-300 pb-1">
+            <span>日</span><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span>
+          </div>
+          <div class="grid grid-cols-7 text-center">
+            <button v-for="(d,i) in calendarDays" :key="i" @click="d.date && pickDate(d.date)"
+                    class="relative py-1.5 text-xs rounded-lg transition"
+                    :class="!d.date ? 'invisible' : filterDate===d.date ? 'bg-milu-gold text-white font-bold' : d.isToday ? 'text-milu-gold font-bold hover:bg-gray-50' : 'text-gray-600 hover:bg-gray-50'">
+              {{ d.day }}
+              <span v-if="d.dots.length" class="absolute left-1/2 -translate-x-1/2 bottom-0.5 flex gap-[2px]">
+                <span v-for="dot in d.dots" :key="dot" class="w-1 h-1 rounded-full" :class="dotClass(dot, d.date)"></span>
+              </span>
+            </button>
+          </div>
+          <div class="flex justify-center gap-3 pt-1.5 text-[10px] text-gray-400">
+            <span><span class="inline-block w-1.5 h-1.5 rounded-full bg-red-400 align-middle"></span> 未撿取</span>
+            <span><span class="inline-block w-1.5 h-1.5 rounded-full bg-yellow-400 align-middle"></span> 已備貨</span>
+            <span><span class="inline-block w-1.5 h-1.5 rounded-full bg-green-400 align-middle"></span> 有預訂</span>
+          </div>
+          <div v-if="filterDate" class="text-center pt-1">
+            <button @click="filterDate=''" class="text-[11px] text-gray-400 hover:text-red-400">顯示全部日期</button>
+          </div>
+        </div>
+        <label class="flex items-center gap-2 text-xs text-gray-500 px-1 cursor-pointer">
+          <input type="checkbox" v-model="showAll" class="accent-[#C69C6D]"> 顯示全部（預設最近 30 天到未來）
+        </label>
+      </div>
+
+      <!-- 訂單列表 -->
+      <div class="flex-1 overflow-y-auto p-2 space-y-2 bg-gray-50 min-h-0">
+        <template v-if="loadingAny && !orders.length">
+          <div v-for="n in 5" :key="n" class="skeleton h-24"></div>
+        </template>
+        <div v-else-if="!filteredList.length" class="text-center py-10 text-gray-400 text-sm">
+          <i class="fa-regular fa-folder-open text-2xl mb-2 opacity-50 block"></i>沒有符合條件的訂單
+        </div>
+        <div v-for="o in filteredList" :key="o._key" @click="select(o)"
+             class="p-3.5 rounded-xl cursor-pointer bg-white border border-transparent hover:border-gray-200 card-shadow transition"
+             :class="{'active-item': selected && selected._key===o._key}">
+          <div class="flex items-center gap-1.5 mb-1.5">
+            <span class="text-xs font-mono text-gray-400 bg-gray-100 px-1 rounded">#{{ o.id || '—' }}</span>
+            <span class="text-[10px] px-1.5 py-0.5 rounded font-bold border"
+                  :class="o._src==='OFFICIAL' ? 'bg-blue-50 text-blue-600 border-blue-100' : 'bg-emerald-50 text-emerald-600 border-emerald-100'">
+              {{ o._src==='OFFICIAL' ? '官網訂單' : o.category }}
+            </span>
+            <span class="ml-auto text-[10px] px-2 py-0.5 rounded-full font-bold" :class="payBadge(o)">{{ o.payment || '—' }}</span>
+          </div>
+          <div class="flex justify-between items-center">
+            <h3 class="font-bold text-gray-800 truncate">{{ o.name || '（無姓名）' }}</h3>
+            <span v-if="o.picking" class="text-[10px] px-1.5 py-0.5 rounded font-bold shrink-0 ml-2" :class="pickBadge(o.picking)">{{ o.picking }}</span>
+          </div>
+          <div class="flex items-center text-xs text-gray-500 mt-1.5 gap-3">
+            <span>📅 {{ o.date || '—' }}</span><span>⏰ {{ o.time || '—' }}</span>
+          </div>
+          <div class="text-xs text-gray-400 mt-1 truncate">📍 {{ o.address || '—' }}</div>
+          <div class="mt-2 pt-2 border-t border-gray-100 flex justify-between text-xs">
+            <span class="text-gray-400">總額：{{ o.amount>0 ? 'NT$ '+formatMoney(o.amount) : '待報價' }}</span>
+            <span v-if="o.amount>0" class="font-bold" :class="o.balance>0 ? 'text-red-400' : 'text-green-500'">
+              {{ o.balance>0 ? '尚欠 NT$ '+formatMoney(o.balance) : '已付清' }}
+            </span>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- 右側詳情（唯讀） -->
+    <main class="flex-1 min-w-0 overflow-y-auto" :class="selected ? 'block' : 'hidden md:block'">
+      <div v-if="!selected" class="h-full flex flex-col items-center justify-center text-gray-300 gap-2">
+        <i class="fa-regular fa-hand-pointer text-3xl"></i>
+        <p class="text-sm">點左邊訂單看詳情</p>
+      </div>
+      <div v-else class="max-w-2xl mx-auto p-4 md:p-6 space-y-4">
+        <button @click="selected=null" class="md:hidden text-sm text-gray-500"><i class="fa-solid fa-arrow-left"></i> 返回列表</button>
+        <div class="bg-white rounded-2xl card-shadow p-5">
+          <div class="flex items-center gap-2 flex-wrap">
+            <h2 class="text-2xl font-black text-gray-800">#{{ selected.id }}</h2>
+            <span class="text-[11px] px-2 py-0.5 rounded font-bold border"
+                  :class="selected._src==='OFFICIAL' ? 'bg-blue-50 text-blue-600 border-blue-100' : 'bg-emerald-50 text-emerald-600 border-emerald-100'">
+              {{ selected._src==='OFFICIAL' ? '官網訂單' : selected.category }}
+            </span>
+            <span class="text-[11px] px-2 py-0.5 rounded-full font-bold" :class="payBadge(selected)">{{ selected.payment || '—' }}</span>
+            <span v-if="selected.picking" class="text-[11px] px-2 py-0.5 rounded font-bold" :class="pickBadge(selected.picking)">備貨：{{ selected.picking }}</span>
+          </div>
+          <dl class="mt-4 space-y-3 text-sm">
+            <div v-for="row in detailRows" :key="row.label" class="flex gap-3">
+              <dt class="w-24 shrink-0 text-gray-400">{{ row.label }}</dt>
+              <dd class="flex-1 text-gray-800 break-words whitespace-pre-wrap">{{ row.value || '—' }}
+                <button v-if="row.copy && row.value" @click="copyText(row.value)" class="ml-2 text-gray-300 hover:text-milu-gold" title="複製">
+                  <i class="fa-regular fa-copy text-xs"></i>
+                </button>
+              </dd>
+            </div>
+          </dl>
+          <p v-if="copied" class="text-xs text-green-500 mt-3">已複製</p>
+        </div>
+        <p class="text-[11px] text-gray-300 text-center">唯讀整合版：編輯金額、確認收款、備貨切換請先用原後台</p>
+      </div>
+    </main>
+  </div>
+</div>
+
+<script>
+const { createApp, ref, computed, onMounted } = Vue;
+
+/* 資料來源：沿用 milustock.html 的兩個 GAS 來源
+   OFFICIAL 官網訂單：GET ?action=getOrders，回傳物件陣列（欄位名中文，含 __row__）
+   MILU LINE 預約：GET ?mode=api，回傳二維陣列（每列為試算表列，最後一欄為分頁名） */
+const CONFIG = {
+  OFFICIAL: { id:'OFFICIAL', name:'官網', params:'action=getOrders',
+    url:'https://script.google.com/macros/s/AKfycbwhH5axa1J6Q9nThs0Z8SQ3O4aEUAsTg5p9aTa1Mdwe-iJAd1GbI8t2SS1KnF6MDCTqBQ/exec' },
+  MILU: { id:'MILU', name:'LINE預約', params:'mode=api',
+    url:'https://script.google.com/macros/s/AKfycbyL1VarFpdQhPe24Fj9RQrGYoGunAcm1XNxlZwIW-kr_3CqG_hvQgWoS0xpCb9zb0vdjQ/exec' }
+};
+/* 官網物件欄位對應（沿用 milustock FIELD_MAPS 並擴充電話/金額） */
+const FIELD_MAPS = {
+  id:['訂單編號','編號','OrderID'],
+  name:['客戶姓名','收件人姓名','收件人','客戶名稱','姓名'],
+  phone:['收件電話','客戶電話','電話','手機'],
+  address:['詳細地址','地址','送貨地址','地點'],
+  date:['取貨/送貨日期','送貨日期','預約日期','日期'],
+  time:['時間/時段','送貨時間','送貨時段','配送時段','預約時間','時間'],
+  payment:['付款狀態','支付狀態','付款'],
+  picking:['備貨狀態','撿貨狀態','備貨'],
+  amount:['總金額','訂單總金額','金額','合計'],
+  remark:['備註','備註欄','注意事項'],
+  itemType:['品項類型','品項分類','品項']
+};
+function findVal(order, type){
+  const targets = FIELD_MAPS[type] || [];
+  const keys = Object.keys(order).filter(k => !k.includes('戳記') && !k.toLowerCase().includes('timestamp'));
+  const key = targets.reduce((f,t)=>f||keys.find(k=>k.trim()===t),null)
+           || targets.reduce((f,t)=>f||keys.find(k=>k.includes(t)),null);
+  return key ? String(order[key] ?? '').trim() : '';
+}
+const parseMoney = v => parseInt(String(v||'').replace(/[^\d.-]/g,'')) || 0;
+function normDate(v){
+  if(!v) return '';
+  const s = String(v).trim();
+  if(s.includes('T')){ const d=new Date(s); if(!isNaN(d)) return d.toLocaleDateString('en-CA'); }
+  const m = s.match(/(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})/);
+  if(m) return `${m[1]}-${m[2].padStart(2,'0')}-${m[3].padStart(2,'0')}`;
+  const d = new Date(s);
+  return isNaN(d) ? '' : d.toLocaleDateString('en-CA');
+}
+function normTime(v, src){
+  if(!v) return '';
+  const s = String(v).trim();
+  if(/^\d{1,2}:\d{2}/.test(s) || s.includes('-') || s.includes('上午') || s.includes('下午')) return s;
+  const d = new Date(s);
+  if(!isNaN(d)){
+    if(src==='MILU') d.setMinutes(d.getMinutes()-38); /* 沿用 milustock 的時間修正 */
+    return `${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
+  }
+  return s;
+}
+/* 第二步寫入 payload 參考（本版不使用）：
+   MILU 備貨：POST MILU url {action:'UPDATE_ORDER', orderId, service:分頁名, pickingStatus}
+   官網備貨：POST OFFICIAL url {action:'updateStatus', row:__row__, status, columnName:'備貨狀態'} */
+
+createApp({
+  setup(){
+    const ordersBySrc = ref({ OFFICIAL:[], MILU:[] });
+    const sysStatus = ref({ OFFICIAL:{state:'loading',count:0}, MILU:{state:'loading',count:0} });
+    const lastUpdated = ref('');
+    const searchQuery = ref(''), category = ref('全部'), statusTab = ref('ALL');
+    const filterDate = ref(''), showAll = ref(false), selected = ref(null), copied = ref(false);
+    const categories = ['全部','專人佈置','氣球外送','工作室取貨','後車廂佈置','官網訂單'];
+    const statusTabs = [{key:'ALL',label:'全部'},{key:'UNPAID',label:'未付款'},{key:'PAID',label:'已付款'}];
+    const now = new Date();
+    const calYear = ref(now.getFullYear()), calMonth = ref(now.getMonth());
+
+    const orders = computed(()=> [...ordersBySrc.value.OFFICIAL, ...ordersBySrc.value.MILU]);
+    const loadingAny = computed(()=> Object.values(sysStatus.value).some(s=>s.state==='loading'));
+
+    function normalizeOfficial(o){
+      const amount = parseMoney(findVal(o,'amount'));
+      const payment = findVal(o,'payment') || (o['狀態'] ? String(o['狀態']) : '');
+      return { _src:'OFFICIAL', _key:'OFFICIAL-'+(findVal(o,'id')||o.__row__), _raw:o,
+        id:findVal(o,'id'), category:'官網訂單', name:findVal(o,'name'), phone:findVal(o,'phone'),
+        date:normDate(findVal(o,'date')), time:normTime(findVal(o,'time'),'OFFICIAL'),
+        address:findVal(o,'address'), payment, picking:findVal(o,'picking'),
+        amount, received:null, balance:/已付款|已收款|PAID/i.test(payment)?0:amount,
+        remark:findVal(o,'remark'), itemType:findVal(o,'itemType') };
+    }
+    function normalizeMilu(row){
+      /* MILU 列欄位：0編號 2 LINE名 3聯絡人 4電話 5日期 6時間 7地點 8服務 10付款狀態
+         11金額 12已收款 13尾款 18場地/車款/須知 19條款 20報價單 21撿貨狀態 末欄分頁名 */
+      const amount = parseMoney(row[11]), received = parseMoney(row[12]);
+      return { _src:'MILU', _key:'MILU-'+row[0], _raw:row,
+        id:String(row[0]||''), category:String(row[row.length-1]||row[8]||''), lineName:String(row[2]||''),
+        name:String(row[3]||''), phone:String(row[4]||''), date:normDate(row[5]),
+        time:normTime(row[6],'MILU'), address:String(row[7]||''), payment:String(row[10]||''),
+        picking:String(row[21]||''), amount, received,
+        balance: row[13]!==''&&row[13]!=null ? parseMoney(row[13]) : Math.max(amount-received,0),
+        venue:String(row[18]||''), quote:String(row[20]||'') };
+    }
+
+    async function fetchSource(conf){
+      sysStatus.value[conf.id] = { state:'loading', count: ordersBySrc.value[conf.id].length };
+      try{
+        const res = await fetch(`${conf.url}?${conf.params}&t=${Date.now()}`);
+        const text = await res.text();
+        if(!text || text.includes('系統運作中')) throw new Error('empty');
+        const json = JSON.parse(text);
+        if(!Array.isArray(json)) throw new Error('not array');
+        const data = conf.id==='MILU'
+          ? json.filter(r=>Array.isArray(r)&&r.length>5&&r[0]).map(normalizeMilu)
+          : json.map(normalizeOfficial);
+        ordersBySrc.value[conf.id] = data;   /* 各自到達各自填入 */
+        sysStatus.value[conf.id] = { state:'ok', count:data.length };
+        lastUpdated.value = new Date().toLocaleTimeString('zh-TW',{hour12:false});
+        if(selected.value){ /* 自動更新不打斷選取：以 _key 對回新資料 */
+          const fresh = orders.value.find(o=>o._key===selected.value._key);
+          if(fresh) selected.value = fresh;
+        }
+      }catch(e){
+        sysStatus.value[conf.id] = { state:'error', count: ordersBySrc.value[conf.id].length };
+      }
+    }
+    function fetchAll(){ fetchSource(CONFIG.OFFICIAL); fetchSource(CONFIG.MILU); } /* 平行 */
+
+    const isPaid = o => /已付款|已收款|已完成/.test(o.payment||'');
+    const cutoff = computed(()=>{ const d=new Date(); d.setDate(d.getDate()-30); return d.toLocaleDateString('en-CA'); });
+    const baseList = computed(()=> orders.value.filter(o =>
+      showAll.value || !o.date || o.date >= cutoff.value));
+    const statusCounts = computed(()=>({
+      ALL: baseList.value.length,
+      UNPAID: baseList.value.filter(o=>!isPaid(o)&&!/已取消/.test(o.payment)).length,
+      PAID: baseList.value.filter(isPaid).length
+    }));
+    const filteredList = computed(()=>{
+      let r = baseList.value;
+      if(category.value!=='全部') r = r.filter(o=>o.category===category.value);
+      if(statusTab.value==='UNPAID') r = r.filter(o=>!isPaid(o)&&!/已取消/.test(o.payment));
+      if(statusTab.value==='PAID') r = r.filter(isPaid);
+      if(filterDate.value) r = r.filter(o=>o.date===filterDate.value);
+      if(searchQuery.value){
+        const q = searchQuery.value.toLowerCase();
+        r = r.filter(o=> [o.id,o.name,o.phone,o.lineName||''].some(v=>String(v).toLowerCase().includes(q)));
+      }
+      return [...r].sort((a,b)=> (a.date+a.time).localeCompare(b.date+b.time));
+    });
+
+    const calendarDays = computed(()=>{
+      const first = new Date(calYear.value, calMonth.value, 1);
+      const days = new Date(calYear.value, calMonth.value+1, 0).getDate();
+      const byDate = {};
+      orders.value.forEach(o=>{
+        if(!o.date || /已取消/.test(o.payment)) return;
+        const s = byDate[o.date] ||= {unpicked:false,pending:false,has:true};
+        if(o.picking!=='檢查完畢'){
+          if(!o.picking || o.picking==='未撿取') s.unpicked = true;
+          else if(o.picking==='已備貨') s.pending = true;
+        }
+      });
+      const today = new Date().toLocaleDateString('en-CA');
+      const cells = [];
+      for(let i=0;i<first.getDay();i++) cells.push({day:'',date:'',dots:[]});
+      for(let d=1;d<=days;d++){
+        const ds = `${calYear.value}-${String(calMonth.value+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+        const s = byDate[ds];
+        cells.push({ day:d, date:ds, isToday:ds===today,
+          dots: s ? [s.unpicked&&'red', s.pending&&'yellow', 'green'].filter(Boolean) : [] });
+      }
+      return cells;
+    });
+    const moveMonth = diff => { const d=new Date(calYear.value,calMonth.value+diff,1); calYear.value=d.getFullYear(); calMonth.value=d.getMonth(); };
+    const pickDate = date => { filterDate.value = filterDate.value===date ? '' : date; };
+    const dotClass = (dot,date)=> filterDate.value===date ? 'bg-white'
+      : dot==='red' ? 'bg-red-400' : dot==='yellow' ? 'bg-yellow-400' : 'bg-green-400';
+
+    const select = o => { selected.value = o; };
+    const formatMoney = v => (v||0).toLocaleString();
+    const payBadge = o => /已付款|已收款/.test(o.payment) ? 'bg-green-100 text-green-600'
+      : /已完成/.test(o.payment) ? 'bg-blue-100 text-blue-600'
+      : /已取消/.test(o.payment) ? 'bg-gray-200 text-gray-500' : 'bg-red-100 text-red-500';
+    const pickBadge = p => p==='檢查完畢' ? 'bg-green-100 text-green-600'
+      : p==='已備貨' ? 'bg-yellow-100 text-yellow-700' : 'bg-red-100 text-red-500';
+    async function copyText(t){
+      try{ await navigator.clipboard.writeText(t); copied.value=true; setTimeout(()=>copied.value=false,1500); }catch(e){}
+    }
+    const detailRows = computed(()=>{
+      const o = selected.value; if(!o) return [];
+      const rows = [
+        {label:'客人姓名', value:o.name},
+        ...(o.lineName?[{label:'LINE 名稱', value:o.lineName}]:[]),
+        {label:'電話', value:o.phone, copy:true},
+        {label:'日期時間', value:[o.date,o.time].filter(Boolean).join(' ')},
+        {label:'地點/地址', value:o.address, copy:true},
+        ...(o.venue?[{label:'場地/車款', value:o.venue}]:[]),
+        ...(o.itemType?[{label:'品項', value:o.itemType}]:[]),
+        {label:'總金額', value:o.amount>0?'NT$ '+formatMoney(o.amount):'待報價'},
+        ...(o.received!=null?[{label:'已收款', value:'NT$ '+formatMoney(o.received)}]:[]),
+        {label:'尾款', value:o.amount>0?'NT$ '+formatMoney(o.balance):'—'},
+        {label:'付款狀態', value:o.payment},
+        {label:'備貨狀態', value:o.picking},
+        ...(o.remark?[{label:'備註', value:o.remark}]:[]),
+        ...(o.quote?[{label:'報價單', value:o.quote}]:[])
+      ];
+      return rows;
+    });
+
+    onMounted(()=>{ fetchAll(); setInterval(fetchAll, 30000); });
+    return { sourceList:[CONFIG.OFFICIAL,CONFIG.MILU], sysStatus, lastUpdated, loadingAny,
+      orders, searchQuery, category, categories, statusTab, statusTabs, statusCounts,
+      filterDate, showAll, filteredList, selected, select, copied, copyText, detailRows,
+      calYear, calMonth, calendarDays, moveMonth, pickDate, dotClass,
+      formatMoney, payBadge, pickBadge, fetchAll };
+  }
+}).mount('#app');
+</script>
+</body>
+</html>
