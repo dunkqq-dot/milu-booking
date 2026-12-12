@@ -728,10 +728,11 @@
                     );
                 });
             } else {
+                Swal.close();
                 // 更新網頁版成功畫面內容
                 const fallbackContent = document.getElementById('fallback-content');
                 if(fallbackContent) {
-                     fallbackContent.innerHTML = `<p class="text-center text-gray-500">我們已收到您的資料，將由專人確認訂單細節後，傳送【匯款資訊】給您，請留意 LINE 訊息通知。</p>`;
+                     fallbackContent.innerHTML = `<p class="text-center text-gray-500">訂單編號：${orderId}<br>我們已收到您的資料，將由專人確認訂單細節後，傳送【匯款資訊】給您，請留意 LINE 訊息通知。</p>`;
                 }
                 document.getElementById('booking-page').style.display = 'none';
                 document.getElementById('fallback-success').style.display = 'flex';
