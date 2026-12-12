@@ -229,26 +229,26 @@
                 <input v-model="editForm.phone" type="tel" class="edit-input"></label>
               <label class="block"><span class="text-xs text-gray-400">日期</span>
                 <input v-model="editForm.date" type="date" class="edit-input"></label>
+              <label class="block"><span class="text-xs text-gray-400">具體時間</span>
+                <input v-model="editForm.time" class="edit-input" placeholder="例：10:00 - 11:30"></label>
+            </div>
+            <div>
+              <span class="text-xs text-gray-400">時段</span>
+              <div class="flex flex-wrap gap-1.5 my-1.5">
+                <button v-for="t in periodTags" :key="t" @click="editForm.period=t"
+                        class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition"
+                        :class="editForm.period===t ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-gray-400 border-gray-200'">{{ t }}</button>
+              </div>
+              <input v-model="editForm.period" class="edit-input" placeholder="時段（可自填）">
             </div>
             <div>
               <span class="text-xs text-gray-400">地址</span>
-              <div class="flex gap-1.5 my-1">
+              <div class="flex gap-1.5 my-1.5">
                 <button v-for="(v,k) in studioPickup" :key="k" @click="editForm.address=v"
-                        class="px-2 py-1 rounded-lg text-[11px] font-bold border transition"
+                        class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition"
                         :class="editForm.address===v ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-gray-400 border-gray-200'">{{ k }}</button>
               </div>
               <textarea v-model="editForm.address" class="edit-input min-h-[64px]"></textarea>
-            </div>
-            <div class="grid grid-cols-2 gap-3">
-              <div><span class="text-xs text-gray-400">時段</span>
-                <div class="flex flex-wrap gap-1 my-1">
-                  <button v-for="t in periodTags" :key="t" @click="editForm.period=t"
-                          class="px-2 py-1 rounded-lg text-[11px] font-bold border transition"
-                          :class="editForm.period===t ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-gray-400 border-gray-200'">{{ t }}</button>
-                </div>
-                <input v-model="editForm.period" class="edit-input" placeholder="時段"></div>
-              <label class="block"><span class="text-xs text-gray-400">具體時間</span>
-                <input v-model="editForm.time" class="edit-input mt-6" placeholder="時間"></label>
             </div>
             <label class="block"><span class="text-xs text-gray-400">備註</span>
               <textarea v-model="editForm.note" class="edit-input min-h-[80px]"></textarea></label>
