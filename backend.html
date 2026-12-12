@@ -130,7 +130,7 @@
             <span class="text-xs font-mono text-gray-400 bg-gray-100 px-1 rounded">#{{ o.id || '—' }}</span>
             <span class="text-[10px] px-1.5 py-0.5 rounded font-bold border"
                   :class="o._src==='OFFICIAL' ? 'bg-blue-50 text-blue-600 border-blue-100' : 'bg-emerald-50 text-emerald-600 border-emerald-100'">
-              {{ o._src==='OFFICIAL' ? '官網訂單' : o.category }}
+              {{ o._src==='OFFICIAL' ? ('官網・'+(o.delivery||'訂單')) : o.category }}
             </span>
             <span class="ml-auto text-[10px] px-2 py-0.5 rounded-full font-bold" :class="payBadge(o)">{{ o.payment || '—' }}</span>
           </div>
@@ -167,7 +167,7 @@
             <h2 class="text-2xl font-black text-gray-800">#{{ selected.id }}</h2>
             <span class="text-[11px] px-2 py-0.5 rounded font-bold border"
                   :class="selected._src==='OFFICIAL' ? 'bg-blue-50 text-blue-600 border-blue-100' : 'bg-emerald-50 text-emerald-600 border-emerald-100'">
-              {{ selected._src==='OFFICIAL' ? '官網訂單' : selected.category }}
+              {{ selected._src==='OFFICIAL' ? ('官網・'+(selected.delivery||'訂單')) : selected.category }}
             </span>
             <span class="text-[11px] px-2 py-0.5 rounded-full font-bold" :class="payBadge(selected)">{{ selected.payment || '—' }}</span>
             <div class="ml-auto flex gap-2">
@@ -667,7 +667,7 @@ createApp({
         date:normDate(findVal(o,'date')), time:normTime(findVal(o,'time'),'OFFICIAL'),
         address:findVal(o,'address'), payment, picking:findVal(o,'picking'),
         amount, received:null, balance:/已付款|已收款|PAID/i.test(payment)?0:amount,
-        remark:findVal(o,'remark'), itemType:findVal(o,'itemType'),
+        remark:findVal(o,'remark'), itemType:findVal(o,'itemType'), delivery:String(o['配送方式']||''),
         period: headerMap.period ? String(o[headerMap.period] ?? '').trim() : '',
         syncStatus: headerMap.status ? String(o[headerMap.status] ?? '').trim() : '' };
     }
