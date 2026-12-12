@@ -570,11 +570,15 @@
                     loading.value = false;
                 };
 
-                const verifySavedAmount = async (oid, service, price, received) => {
+                const verifySavedAmount = async (oid, service, price, received, expectedStatus) => {
                     await new Promise(resolve => setTimeout(resolve, 3000));
                     await fetchData();
                     const checked = reservations.value.find(r => r.oid === oid && r.service === service) || reservations.value.find(r => r.oid === oid);
-                    return !!checked && parseMoney(checked.rawPrice) === parseMoney(price) && parseMoney(checked.receivedPrice) === parseMoney(received);
+                    if (!checked) return false;
+                    if (parseMoney(checked.rawPrice) !== parseMoney(price)) return false;
+                    if (parseMoney(checked.receivedPrice) !== parseMoney(received)) return false;
+                    if (expectedStatus && checked.status !== expectedStatus) return false;
+                    return true;
                 };
 
            const getStatusText = (status, isEnglish = false) => {
@@ -830,7 +834,7 @@
                                 else if (actionType === 'REFUND') order.status = 'REFUNDED';
                                 else if (actionType === 'RESTORE') order.status = 'UNPAID';
                                 
-                                const verified = await verifySavedAmount(order.oid, order.service, price, received);
+                                const verified = await verifySavedAmount(order.oid, order.service, price, received,order.status);
                                 if (verified) Swal.fire('成功', hasUserId ? '通知已送出！' : '資料已更新！', 'success');
                                 else Swal.fire('錯誤', '儲存可能失敗，請重試', 'error');
                             } catch (e) { Swal.fire('錯誤', '處理失敗：' + e.message, 'error'); }
