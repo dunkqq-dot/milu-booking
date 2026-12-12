@@ -6,6 +6,7 @@
 <title>MILU 整合後台</title>
 <script src="https://cdn.tailwindcss.com"></script>
 <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
 <style>
   body{font-family:'Noto Sans TC',system-ui,sans-serif;background:#F9F9F9}
@@ -14,6 +15,9 @@
   .active-item{border-color:#C69C6D!important;background:#FDF9F3!important}
   .skeleton{animation:pulse 1.4s ease-in-out infinite;background:#eee;border-radius:.75rem}
   @keyframes pulse{0%,100%{opacity:.5}50%{opacity:1}}
+  .edit-input{width:100%;margin-top:2px;padding:8px 10px;background:#F9FAFB;border:1px solid #E5E7EB;border-radius:10px;font-size:14px;outline:none}
+  .edit-input:focus{border-color:#C69C6D;background:#fff}
+  .price-input{font-weight:700;font-size:18px;background:transparent;border-bottom:1px solid #D1D5DB;width:112px;text-align:right;outline:none}
   ::-webkit-scrollbar{width:6px;height:6px}::-webkit-scrollbar-thumb{background:#ddd;border-radius:3px}
 </style>
 </head>
@@ -22,7 +26,7 @@
   <!-- 頂欄 -->
   <header class="bg-white border-b border-gray-200 px-4 py-2.5 flex items-center gap-3 shrink-0 z-20">
     <h1 class="text-lg font-bold text-milu-gold tracking-wide">MILU ADMIN</h1>
-    <span class="text-xs text-gray-400 hidden sm:inline">整合後台（唯讀）</span>
+    <span class="text-xs text-gray-400 hidden sm:inline">整合後台</span>
     <div class="ml-auto flex items-center gap-2 text-[11px]">
       <span v-for="s in sourceList" :key="s.id" class="px-2 py-1 rounded-full border"
         :class="sysStatus[s.id].state==='ok' ? 'bg-green-50 text-green-600 border-green-100' : sysStatus[s.id].state==='error' ? 'bg-red-50 text-red-500 border-red-100' : 'bg-gray-50 text-gray-400 border-gray-100'">
@@ -136,7 +140,7 @@
         <p class="text-sm">點左邊訂單看詳情</p>
       </div>
       <div v-else class="max-w-2xl mx-auto p-4 md:p-6 space-y-4">
-        <button @click="selected=null" class="md:hidden text-sm text-gray-500"><i class="fa-solid fa-arrow-left"></i> 返回列表</button>
+        <button @click="backToList" class="md:hidden text-sm text-gray-500"><i class="fa-solid fa-arrow-left"></i> 返回列表</button>
         <div class="bg-white rounded-2xl card-shadow p-5">
           <div class="flex items-center gap-2 flex-wrap">
             <h2 class="text-2xl font-black text-gray-800">#{{ selected.id }}</h2>
@@ -146,23 +150,152 @@
             </span>
             <span class="text-[11px] px-2 py-0.5 rounded-full font-bold" :class="payBadge(selected)">{{ selected.payment || '—' }}</span>
             <span v-if="selected.picking" class="text-[11px] px-2 py-0.5 rounded font-bold" :class="pickBadge(selected.picking)">備貨：{{ selected.picking }}</span>
-          </div>
-          <dl class="mt-4 space-y-3 text-sm">
-            <div v-for="row in detailRows" :key="row.label" class="flex gap-3">
-              <dt class="w-24 shrink-0 text-gray-400">{{ row.label }}</dt>
-              <dd class="flex-1 text-gray-800 break-words whitespace-pre-wrap">{{ row.value || '—' }}
-                <button v-if="row.copy && row.value" @click="copyText(row.value)" class="ml-2 text-gray-300 hover:text-milu-gold" title="複製">
-                  <i class="fa-regular fa-copy text-xs"></i>
-                </button>
-              </dd>
+            <div class="ml-auto flex gap-2">
+              <template v-if="!isEditing">
+                <button @click="startEdit" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-gray-800 text-white hover:bg-black transition"><i class="fa-solid fa-pen"></i> 編輯</button>
+              </template>
+              <template v-else>
+                <button @click="saveEdit" :disabled="saving" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-green-500 text-white hover:bg-green-600 transition disabled:opacity-50"><i class="fa-solid fa-floppy-disk"></i> 儲存</button>
+                <button @click="cancelEdit" :disabled="saving" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-white border border-gray-200 text-gray-500 transition disabled:opacity-50">取消</button>
+              </template>
             </div>
-          </dl>
-          <p v-if="copied" class="text-xs text-green-500 mt-3">已複製</p>
+          </div>
+
+          <!-- 唯讀詳情 -->
+          <template v-if="!isEditing">
+            <dl class="mt-4 space-y-3 text-sm">
+              <div v-for="row in detailRows" :key="row.label" class="flex gap-3">
+                <dt class="w-24 shrink-0 text-gray-400">{{ row.label }}</dt>
+                <dd class="flex-1 text-gray-800 break-words whitespace-pre-wrap">{{ row.value || '—' }}
+                  <button v-if="row.copy && row.value" @click="copyText(row.value)" class="ml-2 text-gray-300 hover:text-milu-gold" title="複製">
+                    <i class="fa-regular fa-copy text-xs"></i>
+                  </button>
+                </dd>
+              </div>
+            </dl>
+            <p v-if="copied" class="text-xs text-green-500 mt-3">已複製</p>
+          </template>
+
+          <!-- 編輯表單：LINE 預約 -->
+          <div v-else-if="selected._src==='MILU'" class="mt-4 space-y-3 text-sm">
+            <div class="grid grid-cols-2 gap-3">
+              <label class="block"><span class="text-xs text-gray-400">LINE 名稱</span>
+                <input v-model="editForm.lineName" class="edit-input"></label>
+              <label class="block"><span class="text-xs text-gray-400">聯絡人姓名</span>
+                <input v-model="editForm.name" class="edit-input"></label>
+              <label class="block"><span class="text-xs text-gray-400">電話</span>
+                <input v-model="editForm.phone" type="tel" class="edit-input"></label>
+              <label class="block"><span class="text-xs text-gray-400">日期</span>
+                <input v-model="editForm.date" type="date" class="edit-input"></label>
+              <label class="block"><span class="text-xs text-gray-400">{{ getLabel('time', selected.category) }}</span>
+                <select v-if="isTimeSlotService(selected.category)" v-model="editForm.time" class="edit-input">
+                  <option value="" disabled>請選擇時段</option>
+                  <option v-if="editForm.time && !timeSlots.includes(editForm.time)" :value="editForm.time">{{ editForm.time }}</option>
+                  <option v-for="slot in timeSlots" :key="slot" :value="slot">{{ slot }}</option>
+                </select>
+                <input v-else v-model="editForm.time" type="time" class="edit-input"></label>
+              <label class="block"><span class="text-xs text-gray-400">{{ getLabel('location', selected.category) }}</span>
+                <input v-model="editForm.address" class="edit-input"></label>
+            </div>
+            <div class="bg-yellow-50/50 p-4 rounded-xl border border-yellow-100 space-y-3">
+              <div class="flex justify-between items-center">
+                <span class="text-xs text-gray-500 font-bold">總金額（填入報價）</span>
+                <span class="flex items-center gap-1"><span class="text-xs text-gray-400">NT$</span>
+                  <input v-model.number="editForm.amount" type="number" class="price-input"></span>
+              </div>
+              <div class="flex justify-between items-center">
+                <span class="text-xs text-green-600 font-bold">已收款（對帳）</span>
+                <span class="flex items-center gap-2">
+                  <button @click="fillFullPayment" class="text-[10px] bg-green-100 text-green-700 px-2 py-1 rounded hover:bg-green-200 transition">⚡同上</button>
+                  <span class="text-xs text-green-600">NT$</span>
+                  <input v-model.number="editForm.received" type="number" class="price-input text-green-600">
+                </span>
+              </div>
+              <div class="border-t border-yellow-200 pt-2 flex justify-between items-center">
+                <span class="text-xs text-red-500 font-bold">尚欠尾款</span>
+                <span class="font-bold text-xl text-red-500">NT$ {{ formatMoney((parseMoney(editForm.amount)||0)-(parseMoney(editForm.received)||0)) }}</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- 編輯表單：官網訂單 -->
+          <div v-else class="mt-4 space-y-3 text-sm">
+            <div class="grid grid-cols-2 gap-3">
+              <label class="block"><span class="text-xs text-gray-400">姓名</span>
+                <input v-model="editForm.name" class="edit-input"></label>
+              <label class="block"><span class="text-xs text-gray-400">電話</span>
+                <input v-model="editForm.phone" type="tel" class="edit-input"></label>
+              <label class="block"><span class="text-xs text-gray-400">日期</span>
+                <input v-model="editForm.date" type="date" class="edit-input"></label>
+              <label class="block"><span class="text-xs text-gray-400">同步狀態</span>
+                <select v-model="editForm.syncStatus" class="edit-input">
+                  <option value="等待同步">等待同步</option>
+                  <option v-if="editForm.syncStatus && editForm.syncStatus!=='等待同步'" :value="editForm.syncStatus">{{ editForm.syncStatus }}</option>
+                </select></label>
+            </div>
+            <div>
+              <span class="text-xs text-gray-400">地址</span>
+              <div class="flex gap-1.5 my-1">
+                <button v-for="(v,k) in studioPickup" :key="k" @click="editForm.address=v"
+                        class="px-2 py-1 rounded-lg text-[11px] font-bold border transition"
+                        :class="editForm.address===v ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-gray-400 border-gray-200'">{{ k }}</button>
+              </div>
+              <textarea v-model="editForm.address" class="edit-input min-h-[64px]"></textarea>
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+              <div><span class="text-xs text-gray-400">時段</span>
+                <div class="flex flex-wrap gap-1 my-1">
+                  <button v-for="t in periodTags" :key="t" @click="editForm.period=t"
+                          class="px-2 py-1 rounded-lg text-[11px] font-bold border transition"
+                          :class="editForm.period===t ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-gray-400 border-gray-200'">{{ t }}</button>
+                </div>
+                <input v-model="editForm.period" class="edit-input" placeholder="時段"></div>
+              <label class="block"><span class="text-xs text-gray-400">具體時間</span>
+                <input v-model="editForm.time" class="edit-input mt-6" placeholder="時間"></label>
+            </div>
+            <label class="block"><span class="text-xs text-gray-400">備註</span>
+              <textarea v-model="editForm.note" class="edit-input min-h-[80px]"></textarea></label>
+          </div>
+
+          <!-- 備貨狀態切換（兩來源） -->
+          <div class="mt-5 pt-4 border-t border-gray-100">
+            <p class="text-xs text-gray-400 font-bold mb-2">備貨狀態</p>
+            <div class="flex rounded-xl overflow-hidden border border-gray-200">
+              <button v-for="st in pickingStates" :key="st" @click="updatePicking(st)" :disabled="syncingPicking"
+                      class="flex-1 py-2 text-xs font-bold transition disabled:opacity-50"
+                      :class="selected.picking===st ? 'bg-gray-800 text-white' : 'bg-white text-gray-500 hover:bg-gray-50'">{{ st }}</button>
+            </div>
+          </div>
+
+          <!-- LINE 預約狀態操作 -->
+          <div v-if="selected._src==='MILU' && !isEditing" class="mt-4 space-y-2.5">
+            <button v-if="selected.statusCode==='UNPAID' || selected.statusCode==='WAITING_PAYMENT'"
+                    @click="updateOrderStatus('CONFIRM')" :disabled="saving"
+                    class="w-full bg-[#10B981] hover:bg-green-700 text-white py-3.5 rounded-xl font-bold transition shadow disabled:opacity-50">
+              <i class="fa-solid fa-check-circle"></i> 確認收款{{ selected.userId ? '並發送 LINE 小卡' : '並登記' }}
+            </button>
+            <button v-if="selected.statusCode==='CONFIRMED'"
+                    @click="updateOrderStatus('COMPLETE')" :disabled="saving"
+                    class="w-full bg-blue-600 hover:bg-blue-700 text-white py-3.5 rounded-xl font-bold transition shadow disabled:opacity-50">
+              <i class="fa-solid fa-flag-checkered"></i> 完成訂單（結案）
+            </button>
+            <div v-if="['COMPLETED','CANCELED','REFUNDED'].includes(selected.statusCode)"
+                 class="text-center py-3 bg-gray-100 text-gray-500 rounded-xl font-bold border border-gray-200 text-sm">
+              此訂單已結案（{{ selected.payment }}）
+            </div>
+            <button v-if="!['CANCELED','REFUNDED','COMPLETED'].includes(selected.statusCode)"
+                    @click="updateOrderStatus('CANCEL')" :disabled="saving"
+                    class="w-full bg-gray-400 hover:bg-gray-500 text-white py-3 rounded-xl font-bold transition shadow disabled:opacity-50">
+              <i class="fa-solid fa-ban"></i> 取消訂單
+            </button>
+            <p class="text-center text-[11px] text-gray-400">* 操作將同步更新試算表{{ selected.userId ? '並發送 LINE 通知' : '（未綁定 LINE ID，僅更新試算表）' }}</p>
+          </div>
         </div>
-        <p class="text-[11px] text-gray-300 text-center">唯讀整合版：編輯金額、確認收款、備貨切換請先用原後台</p>
       </div>
     </main>
   </div>
+  <div v-if="toast" class="fixed bottom-8 left-1/2 -translate-x-1/2 z-[100] px-5 py-3 rounded-2xl shadow-2xl text-sm font-bold text-white"
+       :class="toast.ok ? 'bg-gray-900' : 'bg-red-500'">{{ toast.msg }}</div>
 </div>
 
 <script>
@@ -220,9 +353,239 @@ function normTime(v, src){
   }
   return s;
 }
-/* 第二步寫入 payload 參考（本版不使用）：
-   MILU 備貨：POST MILU url {action:'UPDATE_ORDER', orderId, service:分頁名, pickingStatus}
-   官網備貨：POST OFFICIAL url {action:'updateStatus', row:__row__, status, columnName:'備貨狀態'} */
+
+
+/* 寫入端點：MILU 寫入用 dashboard 現行 GAS（讀取仍用舊部署 mode=api） */
+const DATA_API_URL = 'https://script.google.com/macros/s/AKfycbxOIBbQJQBelKxPF__uRyA528La1w1dI-6rXmSvFpVFFJFkVd7SRdyxWiuNvDWPMxQbYw/exec';
+const SEND_MSG_WEBHOOK = 'https://hook.eu1.make.com/63u0kheb71v9vengzdggfy1ga7r8gmng';
+const PICKING_STATES = ['未撿取','已備貨','檢查完畢'];
+/* 官網編輯欄位對應（移植自 ESbackend FIELD_DEFINITIONS） */
+const ES_FIELD_DEFINITIONS = {
+  id:['訂單編號','編號','OrderID'],
+  name:['收件人姓名','姓名','名字','客戶姓名'],
+  phone:['電話','聯絡電話','手機'],
+  address:['詳細地址','配送地址','送貨地址','地址'],
+  date:['送貨日期','取貨/送貨日期','取貨日期','配送日期','日期'],
+  time:['送貨時段','時間','配送時間','送貨時間'],
+  period:['時段','配送時段'],
+  uid:['LINE UID','UID'],
+  status:['同步狀態'],
+  note:['備註欄','備註','訂單備註']
+};
+function getRealKey(order, field){
+  const keys = Object.keys(order);
+  const targets = ES_FIELD_DEFINITIONS[field] || [];
+  return keys.find(k => targets.some(t => k.trim() === t)) ||
+         keys.find(k => targets.some(t => k.includes(t))) || null;
+}
+/* MILU 付款狀態文字 -> 狀態碼（移植自 dashboard fetchData） */
+function miluStatusCode(raw){
+  const rawStatus = String(raw||'').trim();
+  let status = 'UNPAID';
+  if ((rawStatus.includes('已') || rawStatus.includes('確認') || rawStatus.includes('OK')) && !(rawStatus.includes('未') || rawStatus.includes('待'))) status = 'CONFIRMED';
+  if (rawStatus.includes('取消')) status = 'CANCELED';
+  if (rawStatus.includes('退款')) status = 'REFUNDED';
+  if (rawStatus.includes('完成') || rawStatus.includes('結案')) status = 'COMPLETED';
+  if (rawStatus.includes('等待') || rawStatus.includes('須知')) status = 'WAITING_PAYMENT';
+  return status;
+}
+const STATUS_TEXT = { CONFIRM:'✅ 已付款', PAYMENT_REQUEST:'⏳ 等待匯款', COMPLETE:'🏁 已完成',
+  CANCEL:'❌ 已取消', REFUND:'💸 已退款', RESTORE:'⚠️ 未付款' };
+const STATUS_CODE_AFTER = { CONFIRM:'CONFIRMED', PAYMENT_REQUEST:'WAITING_PAYMENT', COMPLETE:'COMPLETED',
+  CANCEL:'CANCELED', REFUND:'REFUNDED', RESTORE:'UNPAID' };
+
+/* ===== 以下移植自 dashboard.html（configMap/timeSlots/safeText/cleanPhone/formatPhoneForSheet/
+   isTimeSlotService/calculateDaysDiff/getPaymentMessage/formatForLine/buildRichFlexMessage/sendToMake）===== */
+const configMap = {
+    '專人佈置': { time: '進場佈置時間', location: '佈置地址', icon: '✨' },
+    '工作室取貨': { time: '取貨時間', location: '取貨門市', icon: '🛒' },
+    '後車廂佈置': { time: '抵達時間', location: '施作地點', icon: '🚗' },
+    '氣球外送': { time: '外送時段', location: '外送地址', icon: '🚚' }
+};
+
+const timeSlots = [
+    "12:30 - 13:30", "13:00 - 14:00", "14:00 - 15:00", "15:00 - 16:00", 
+    "16:00 - 17:00", "17:00 - 18:00", "18:00 - 19:00"
+];
+const safeText = (text) => (text && String(text).trim() !== '') ? String(text) : ' ';
+
+const cleanPhone = (val) => {
+    if (!val) return '';
+    let p = String(val).trim().replace(/^'+/, '');
+    if (/^9\d{8}$/.test(p)) p = '0' + p;
+    return p;
+};
+
+const formatPhoneForSheet = (val) => {
+    const p = cleanPhone(val);
+    if (!p) return '';
+    return p.startsWith("'") ? p : "'" + p;
+};
+
+// 增加了 '取貨' 判斷，使工作室取貨也能顯示選單
+const isTimeSlotService = (service) => service.includes('外送') || service.includes('自取') || service.includes('取貨');
+
+const calculateDaysDiff = (dateStr) => {
+    if (!dateStr) return 0;
+    const targetDate = new Date(dateStr);
+    const today = new Date();
+    targetDate.setHours(0, 0, 0, 0);
+    today.setHours(0, 0, 0, 0);
+    const diffTime = targetDate - today;
+    return Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+};
+
+const getPaymentMessage = (type, dateStr) => {
+    const diffDays = calculateDaysDiff(dateStr);
+    const rules = {
+        DECO_NORMAL: "1. 單一時段僅服務一組客人，以先支付訂金者優先。\n2. 匯款期限：請於三日內完成匯款。\n3. 訂金規則：可付全額或 50% 訂金，尾款於活動當日支付。\n4. 改期與取消：僅接受一次改期；個人因素取消收 30% 服務費。",
+        DECO_URGENT: "⚠️ 3日內急單專用規則\n1. 請於預約時「支付全額款項」並截圖回傳。\n2. 預約前 5 小時未收款視為未成立。\n3. 24小時內急件需加收 $500。\n4. 取消不退還任何款項。",
+        SIMPLE: "1. 請於預約當下「支付全額款項」並截圖回傳。\n2. 預約前 24 小時未收款視為未成立。\n3. 急件加收 $500。\n4. 24小時內取消不退款。"
+    };
+    if (type.includes('佈置') || type.includes('後車廂')) return diffDays <= 3 ? rules.DECO_URGENT : rules.DECO_NORMAL;
+    return rules.SIMPLE;
+};
+
+const formatForLine = (htmlText) => {
+    if (!htmlText) return "無";
+    return htmlText.replace(/<br\s*\/?>/gi, '\n')
+                   .replace(/<\/p>/gi, '\n\n')
+                   .replace(/<li>/gi, '• ')
+                   .replace(/<\/li>/gi, '\n')
+                   .replace(/<[^>]+>/g, '') 
+                   .replace(/&nbsp;/g, ' ').trim();
+};
+
+const buildRichFlexMessage = (order, actionType) => {
+      const config = configMap[order.service] || configMap['專人佈置'];
+      const total = parseInt(order.rawPrice) || 0;
+      const paid = parseInt(order.receivedPrice) || 0;
+      const balance = total - paid;
+      let titleText = 'PAYMENT CONFIRMED'; let descText = '預約與款項已確認'; let statusColor = '#10B981';
+      let bodyContents = [];
+
+      if (actionType === 'CANCEL') { titleText = 'ORDER CANCELED'; descText = '預約已取消'; statusColor = '#EF4444'; }
+      else if (actionType === 'REFUND') { titleText = 'REFUND COMPLETED'; descText = '退款辦理完成'; statusColor = '#EAB308'; }
+      else if (actionType === 'COMPLETE') { titleText = 'SERVICE COMPLETED'; descText = '服務已完成'; statusColor = '#2563EB'; }
+      else if (actionType === 'RESTORE') { titleText = 'ORDER RESTORED'; descText = '訂單狀態已恢復'; statusColor = '#EF4444'; }
+      else if (actionType === 'UPDATE') { titleText = 'BOOKING UPDATED'; descText = '預約資料已更新'; statusColor = '#3B82F6'; }
+      else if (actionType === 'PAYMENT_REQUEST') { 
+          titleText = 'PAYMENT REQUEST'; 
+          descText = '請詳閱付款規則並完成匯款'; 
+          statusColor = '#2563EB'; 
+          const ruleText = formatForLine(getPaymentMessage(order.service, order.date));
+          bodyContents = [
+            { "type": "text", "text": `本次訂單總金額: NT$ ${total.toLocaleString()}`, "weight": "bold", "size": "md", "color": "#C69C6D", "align": "center", "margin": "md" },
+            { "type": "separator", "margin": "md" },
+            { "type": "text", "text": "付款注意事項", "weight": "bold", "size": "md", "color": "#2563EB", "margin": "md" },
+            { "type": "text", "text": safeText(ruleText), "size": "xs", "color": "#666666", "wrap": true, "margin": "sm" },
+            { "type": "separator", "margin": "lg" },
+            { "type": "text", "text": "匯款資訊：彰化銀行 (009)", "size": "xs", "color": "#aaaaaa", "margin": "lg" },
+            { 
+                "type": "text", 
+                "text": "54320100686300", 
+                "weight": "bold", 
+                "size": "xl", 
+                "color": "#4A4A4A", 
+                "margin": "md", 
+                "align": "center", 
+                "wrap": true,
+                "action": { "type": "clipboard", "clipboardText": "54320100686300", "label": "複製帳號" } 
+            },
+            { "type": "text", "text": "(點擊上方數字即可複製)", "size": "xxs", "color": "#cccccc", "align": "center", "margin": "xs" }
+          ];
+      }
+
+      if (bodyContents.length === 0) {
+          if (actionType === 'COMPLETE') {
+              bodyContents = [ { "type": "text", "text": "感謝您選擇 MILU BALLOONS！", "weight": "bold", "size": "md", "color": "#4A4A4A", "align": "center", "margin": "lg", "wrap": true }, { "type": "text", "text": "期待再次為您服務 ❤️", "size": "sm", "color": "#666666", "align": "center", "margin": "sm" } ];
+          } else {
+              bodyContents = [
+                { "type": "box", "layout": "vertical", "margin": "md", "spacing": "sm",
+                    "contents": [
+                        { "type": "box", "layout": "horizontal", "contents": [ { "type": "text", "text": "客戶姓名", "size": "xs", "color": "#aaaaaa", "flex": 2 }, { "type": "text", "text": safeText(order.contactName), "size": "xs", "color": "#666666", "align": "end", "flex": 4, "weight": "bold" } ] },
+                        { "type": "box", "layout": "horizontal", "contents": [ { "type": "text", "text": "聯絡電話", "size": "xs", "color": "#aaaaaa", "flex": 2 }, { "type": "text", "text": safeText(order.phone), "size": "xs", "color": "#666666", "align": "end", "flex": 4 } ] },
+                        { "type": "box", "layout": "horizontal", "contents": [ { "type": "text", "text": "預約日期", "size": "xs", "color": "#aaaaaa", "flex": 2 }, { "type": "text", "text": safeText(order.date), "size": "xs", "color": "#666666", "align": "end", "flex": 4, "weight": "bold" } ] },
+                        { "type": "box", "layout": "horizontal", "contents": [ { "type": "text", "text": config.time, "size": "xs", "color": "#aaaaaa", "flex": 2 }, { "type": "text", "text": safeText(order.time), "size": "xs", "color": "#666666", "align": "end", "flex": 4, "weight": "bold" } ] },
+                        { "type": "box", "layout": "vertical", "margin": "sm", "contents": [ { "type": "text", "text": config.location, "size": "xs", "color": "#aaaaaa" }, { "type": "text", "text": safeText(order.location), "size": "xs", "color": "#666666", "margin": "xs", "wrap": true, "weight": "bold" } ] }
+                    ]
+                },
+                { "type": "separator", "margin": "xl" },
+                { "type": "box", "layout": "vertical", "margin": "lg", "spacing": "sm", 
+                    "contents": [
+                        { "type": "box", "layout": "horizontal", "contents": [ 
+                            { "type": "text", "text": "總計金額", "size": "sm", "color": "#aaaaaa", "flex": 2 }, 
+                            { "type": "text", "text": `NT$ ${total.toLocaleString()}`, "size": "sm", "color": "#666666", "align": "end", "flex": 3, "weight": "bold" } 
+                        ] },
+                        { "type": "box", "layout": "horizontal", "contents": [ 
+                            { "type": "text", "text": "已收款", "size": "sm", "color": "#10B981", "weight": "bold", "flex": 2 }, 
+                            { "type": "text", "text": `NT$ ${paid.toLocaleString()}`, "size": "sm", "color": "#10B981", "align": "end", "weight": "bold", "flex": 3 } 
+                        ] },
+                        { "type": "box", "layout": "horizontal", "contents": [ 
+                            { "type": "text", "text": "尚欠尾款", "size": "sm", "color": "#EF4444", "weight": "bold", "flex": 2 }, 
+                            { "type": "text", "text": `NT$ ${balance.toLocaleString()}`, "size": "sm", "color": "#EF4444", "align": "end", "weight": "bold", "flex": 3 } 
+                        ] }
+                    ]
+                }
+             ];
+          }
+      }
+
+      return {
+         "type": "bubble", "size": "mega",
+         "header": { "type": "box", "layout": "vertical", "contents": [ { "type": "text", "text": safeText(titleText), "weight": "bold", "color": statusColor, "size": "xs", "align": "center" } ], "paddingBottom": "none" },
+          "body": {
+              "type": "box", "layout": "vertical",
+              "contents": [
+                  { "type": "text", "text": `${config.icon} ${safeText(order.service)}`, "weight": "bold", "size": "xl", "align": "center", "color": "#4A4A4A", "wrap": true },
+                  { "type": "text", "text": safeText(descText), "size": "sm", "color": "#999999", "align": "center", "margin": "xs" },
+                  { "type": "separator", "margin": "md" },
+                  ...bodyContents
+              ]
+          },
+          "footer": { "type": "box", "layout": "vertical", "contents": [ { "type": "text", "text": "如有任何問題請隨時私訊我們", "size": "xxs", "color": "#cccccc", "align": "center" } ] }
+      };
+};
+
+const sendToMake = async (payload, flex) => {
+    // 1. 合併完整資料，確保 Make 收到所有欄位 (解決"資料很少"的問題)
+    // 2. 強制設定 notifyMake 為 'true'，確保 Make 收到正確訊號
+    const makePayload = {
+        ...payload, // 包含 orderId, service, date, time, price, balance 等所有欄位
+        phone: cleanPhone(payload.phone),
+
+        // Override specific fields for Make to ensure success
+        notifyMake: 'true', 
+        flexContents: flex, 
+        flexJson: JSON.stringify(flex), 
+        altText: payload.message ? payload.message.altText : '新通知',
+
+        // 額外確保這些欄位存在
+        lineName: payload.lineName,
+        clientName: payload.clientName,
+
+        // 模擬 LINE Bot API 格式 (備用)
+        messages: [ 
+            { 
+                type: "flex", 
+                altText: payload.message ? payload.message.altText : '新通知', 
+                contents: flex 
+            } 
+        ]
+    };
+
+    // 3. 深拷貝移除 Vue Proxy 殘留
+    const cleanBody = JSON.parse(JSON.stringify(makePayload));
+
+    console.log("Sending to Make (Full Payload):", cleanBody);
+
+    return fetch(SEND_MSG_WEBHOOK, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json; charset=UTF-8' },
+        body: JSON.stringify(cleanBody)
+    });
+};
+
 
 createApp({
   setup(){
@@ -231,6 +594,16 @@ createApp({
     const lastUpdated = ref('');
     const searchQuery = ref(''), category = ref('全部'), statusTab = ref('ALL');
     const filterDate = ref(''), showAll = ref(false), selected = ref(null), copied = ref(false);
+    const isEditing = ref(false), editForm = ref({}), saving = ref(false);
+    const syncingPicking = ref(false), toast = ref(null);
+    const pickingStates = PICKING_STATES;
+    const periodTags = ['不指定','13:00 前','14:00-18:00'];           /* 移植自 ESbackend PERIOD_TAGS */
+    const studioPickup = { '板橋工作室':'板橋工作室自取', '台中工作室':'台中工作室自取' }; /* ESbackend STUDIO_PICKUP */
+    let toastTimer = null;
+    function showToast(msg, ok=true){
+      toast.value = { msg, ok };
+      clearTimeout(toastTimer); toastTimer = setTimeout(()=>toast.value=null, 3000);
+    }
     const categories = ['全部','專人佈置','氣球外送','工作室取貨','後車廂佈置','官網訂單'];
     const statusTabs = [{key:'ALL',label:'全部'},{key:'UNPAID',label:'未付款'},{key:'PAID',label:'已付款'}];
     const now = new Date();
@@ -242,12 +615,16 @@ createApp({
     function normalizeOfficial(o){
       const amount = parseMoney(findVal(o,'amount'));
       const payment = findVal(o,'payment') || (o['狀態'] ? String(o['狀態']) : '');
-      return { _src:'OFFICIAL', _key:'OFFICIAL-'+(findVal(o,'id')||o.__row__), _raw:o,
+      const headerMap = {};
+      Object.keys(ES_FIELD_DEFINITIONS).forEach(f => { headerMap[f] = getRealKey(o, f); });
+      return { _src:'OFFICIAL', _key:'OFFICIAL-'+(findVal(o,'id')||o.__row__), _raw:o, _headerMap:headerMap, _row:o.__row__,
         id:findVal(o,'id'), category:'官網訂單', name:findVal(o,'name'), phone:findVal(o,'phone'),
         date:normDate(findVal(o,'date')), time:normTime(findVal(o,'time'),'OFFICIAL'),
         address:findVal(o,'address'), payment, picking:findVal(o,'picking'),
         amount, received:null, balance:/已付款|已收款|PAID/i.test(payment)?0:amount,
-        remark:findVal(o,'remark'), itemType:findVal(o,'itemType') };
+        remark:findVal(o,'remark'), itemType:findVal(o,'itemType'),
+        period: headerMap.period ? String(o[headerMap.period] ?? '').trim() : '',
+        syncStatus: headerMap.status ? String(o[headerMap.status] ?? '').trim() : '' };
     }
     function normalizeMilu(row){
       /* MILU 列欄位：0編號 2 LINE名 3聯絡人 4電話 5日期 6時間 7地點 8服務 10付款狀態
@@ -259,7 +636,8 @@ createApp({
         time:normTime(row[6],'MILU'), address:String(row[7]||''), payment:String(row[10]||''),
         picking:String(row[21]||''), amount, received,
         balance: row[13]!==''&&row[13]!=null ? parseMoney(row[13]) : Math.max(amount-received,0),
-        venue:String(row[18]||''), quote:String(row[20]||'') };
+        venue:String(row[18]||''), quote:String(row[20]||''),
+        userId:String(row[9]||''), statusCode:miluStatusCode(row[10]) };
     }
 
     async function fetchSource(conf){
@@ -276,7 +654,7 @@ createApp({
         ordersBySrc.value[conf.id] = data;   /* 各自到達各自填入 */
         sysStatus.value[conf.id] = { state:'ok', count:data.length };
         lastUpdated.value = new Date().toLocaleTimeString('zh-TW',{hour12:false});
-        if(selected.value){ /* 自動更新不打斷選取：以 _key 對回新資料 */
+        if(selected.value && !isEditing.value){ /* 自動更新不打斷選取/編輯：以 _key 對回新資料 */
           const fresh = orders.value.find(o=>o._key===selected.value._key);
           if(fresh) selected.value = fresh;
         }
@@ -284,7 +662,10 @@ createApp({
         sysStatus.value[conf.id] = { state:'error', count: ordersBySrc.value[conf.id].length };
       }
     }
-    function fetchAll(){ fetchSource(CONFIG.OFFICIAL); fetchSource(CONFIG.MILU); } /* 平行 */
+    function fetchAll(force){
+      if(isEditing.value && !force) return; /* 編輯中暫停自動更新，避免覆蓋表單 */
+      fetchSource(CONFIG.OFFICIAL); fetchSource(CONFIG.MILU);
+    } /* 平行 */
 
     const isPaid = o => /已付款|已收款|已完成/.test(o.payment||'');
     const cutoff = computed(()=>{ const d=new Date(); d.setDate(d.getDate()-30); return d.toLocaleDateString('en-CA'); });
@@ -337,7 +718,14 @@ createApp({
     const dotClass = (dot,date)=> filterDate.value===date ? 'bg-white'
       : dot==='red' ? 'bg-red-400' : dot==='yellow' ? 'bg-yellow-400' : 'bg-green-400';
 
-    const select = o => { selected.value = o; };
+    const select = o => {
+      if(isEditing.value){ showToast('編輯中，請先儲存或取消', false); return; }
+      selected.value = o;
+    };
+    const backToList = () => {
+      if(isEditing.value){ showToast('編輯中，請先儲存或取消', false); return; }
+      selected.value = null;
+    };
     const formatMoney = v => (v||0).toLocaleString();
     const payBadge = o => /已付款|已收款/.test(o.payment) ? 'bg-green-100 text-green-600'
       : /已完成/.test(o.payment) ? 'bg-blue-100 text-blue-600'
@@ -368,12 +756,234 @@ createApp({
       return rows;
     });
 
-    onMounted(()=>{ fetchAll(); setInterval(fetchAll, 30000); });
+
+    /* ===== 第二步：編輯與寫入 ===== */
+    const getLabel = (type, service) => (configMap[service] || configMap['專人佈置'])[type];
+    /* 轉成 dashboard 訂單形狀，供 buildRichFlexMessage 使用 */
+    function toDashOrder(o, f){
+      f = f || {};
+      return {
+        oid:o.id, service:o.category,
+        lineName: f.lineName ?? o.lineName ?? '',
+        contactName: f.name ?? o.name ?? '',
+        phone: cleanPhone(f.phone ?? o.phone ?? ''),
+        date: f.date ?? o.date ?? '',
+        time: f.time ?? o.time ?? '',
+        location: f.address ?? o.address ?? '',
+        userId:o.userId || '', status:o.statusCode,
+        rawPrice: parseMoney(f.amount ?? o.amount),
+        receivedPrice: parseMoney(f.received ?? o.received)
+      };
+    }
+    function statusTextOf(code){
+      return { CONFIRMED:'✅ 已付款', WAITING_PAYMENT:'⏳ 等待匯款', UNPAID:'⚠️ 未付款',
+               COMPLETED:'🏁 已完成', CANCELED:'❌ 已取消', REFUNDED:'💸 已退款' }[code] || '';
+    }
+    /* dashboard saveEdit/updateOrderStatus 的 UPDATE_ORDER payload */
+    function buildMiluPayload(o, f, statusText, canNotify, flex, createCalendarEvent){
+      const price = parseMoney(f.amount ?? o.amount);
+      const received = parseMoney(f.received ?? o.received);
+      return {
+        action:'UPDATE_ORDER',
+        orderId:o.id,
+        service:o.category,
+        lineName: f.lineName ?? o.lineName ?? '',
+        clientName: f.name ?? o.name ?? '',
+        phone: formatPhoneForSheet(f.phone ?? o.phone ?? ''),
+        date: f.date ?? o.date ?? '',
+        time: f.time ?? o.time ?? '',
+        location: f.address ?? o.address ?? '',
+        status: statusText,
+        price, received, balance: price - received,
+        createCalendarEvent: createCalendarEvent ? 'true' : 'false',
+        notifyMake:'false', /* 告訴 GAS 不要發送，前端自己發 Make */
+        to: canNotify ? (o.userId || '') : '',
+        message: canNotify ? { type:'flex', altText:`通知：${o.category} ${statusText}`, contents:flex } : null,
+        flexContents: canNotify ? flex : null
+      };
+    }
+    /* GAS + Make 平行送出，個別 catch（比照 dashboard，避免 CORS 誤判失敗） */
+    async function postMilu(payload, flex, canNotify){
+      const p1 = fetch(DATA_API_URL, { method:'POST', body: JSON.stringify(payload) })
+        .catch(err => console.log('GAS Request finished (ignore error):', err));
+      const p2 = canNotify
+        ? sendToMake(payload, flex).catch(err => console.log('Make Request finished (ignore error):', err))
+        : Promise.resolve();
+      await Promise.all([p1, p2]);
+    }
+    /* 儲存後驗證（簡化版 verifySavedAmount）：等 3 秒重抓 MILU 比對金額/已收款/狀態 */
+    async function verifySavedAmount(oid, service, price, received, expectedStatusCode){
+      await new Promise(r => setTimeout(r, 3000));
+      await fetchSource(CONFIG.MILU);
+      const checked = ordersBySrc.value.MILU.find(r => r.id === oid && r.category === service)
+                   || ordersBySrc.value.MILU.find(r => r.id === oid);
+      if(!checked) return false;
+      if(parseMoney(checked.amount) !== parseMoney(price)) return false;
+      if(parseMoney(checked.received) !== parseMoney(received)) return false;
+      if(expectedStatusCode && checked.statusCode !== expectedStatusCode) return false;
+      return true;
+    }
+
+    function startEdit(){
+      const o = selected.value; if(!o) return;
+      if(o._src === 'MILU'){
+        editForm.value = { lineName:o.lineName||'', name:o.name||'', phone:cleanPhone(o.phone),
+          date:o.date||'', time:o.time||'', address:o.address||'',
+          amount:o.amount||0, received:o.received||0 };
+      }else{
+        editForm.value = { name:o.name||'', phone:cleanPhone(o.phone), address:o.address||'',
+          date:o.date||'', time:o.time||'', period:o.period||'',
+          syncStatus:o.syncStatus||'等待同步', note:o.remark||'' };
+      }
+      isEditing.value = true;
+    }
+    function cancelEdit(){ isEditing.value = false; editForm.value = {}; }
+    const fillFullPayment = () => { /* 移植自 dashboard：已收款同上總金額 */
+      if(!isEditing.value) startEdit();
+      editForm.value.received = editForm.value.amount;
+    };
+
+    async function saveEdit(){
+      const o = selected.value; if(!o || saving.value) return;
+      if(o._src === 'MILU') return saveEditMilu(o);
+      return saveEditOfficial(o);
+    }
+    /* LINE 預約儲存：比照 dashboard saveEdit，詢問是否發送 LINE 通知（僅儲存 = 不通知） */
+    async function saveEditMilu(o){
+      const { isConfirmed, isDenied } = await Swal.fire({
+        title:'儲存變更', text:'您希望同時發送 LINE 通知給客人嗎？', icon:'question',
+        showDenyButton:true, showCancelButton:true,
+        confirmButtonText:'儲存並發送通知', denyButtonText:'僅儲存 (不通知)', cancelButtonText:'取消',
+        confirmButtonColor:'#10B981', denyButtonColor:'#6B7280'
+      });
+      if(!isConfirmed && !isDenied) return;
+      const canNotify = isConfirmed && Boolean(o.userId);
+      saving.value = true;
+      Swal.fire({ title:'儲存中...', text: canNotify ? '正在更新並發送通知...' : '正在安靜儲存...',
+                  allowOutsideClick:false, didOpen:() => Swal.showLoading() });
+      try{
+        const f = editForm.value;
+        const flex = buildRichFlexMessage(toDashOrder(o, f), 'UPDATE');
+        const payload = buildMiluPayload(o, f, statusTextOf(o.statusCode), canNotify, flex,
+          o.statusCode==='CONFIRMED' || o.statusCode==='COMPLETED');
+        if(canNotify) payload.message.altText = `資料更新：${o.category}`;
+        await postMilu(payload, flex, canNotify);
+        Object.assign(o, { lineName:f.lineName, name:f.name, phone:cleanPhone(f.phone),
+          date:f.date, time:f.time, address:f.address,
+          amount:parseMoney(f.amount), received:parseMoney(f.received),
+          balance:parseMoney(f.amount)-parseMoney(f.received) });
+        isEditing.value = false; editForm.value = {};
+        const verified = await verifySavedAmount(o.id, o.category, payload.price, payload.received);
+        if(verified){ Swal.fire('成功', canNotify ? '資料已更新並發送通知！' : '資料已更新 (未發送通知)', 'success'); showToast('儲存成功'); }
+        else Swal.fire('錯誤', '儲存可能失敗，請重試', 'error');
+      }catch(e){ Swal.fire('錯誤', e.message, 'error'); }
+      saving.value = false;
+    }
+    /* 官網訂單儲存：比照 ESbackend saveEdit payload
+       POST OFFICIAL {action:'updateOrder', data:{ID_KEY:'#編號', payload:{原表頭:值, 同步狀態:'等待同步'}}}
+       no-cors + text/plain；日期轉 yyyy/MM/dd、電話加前導單引號 */
+    async function saveEditOfficial(o){
+      saving.value = true;
+      showToast('正在更新試算表...');
+      const f = editForm.value;
+      const headerMap = o._headerMap || {};
+      const cache = { id:o.id ? '#'+String(o.id).replace(/^#+/,'') : '',
+        name:f.name, phone:f.phone, address:f.address, date:f.date, time:f.time,
+        period:f.period, uid: headerMap.uid ? String(o._raw[headerMap.uid] ?? '') : '',
+        status:f.syncStatus, note:f.note };
+      const payloadData = {};
+      Object.keys(cache).forEach(field => {
+        const header = headerMap[field];
+        if(header){
+          let v = cache[field];
+          if(field==='date' && v) v = v.replace(/-/g,'/');
+          if(field==='phone' && v) v = "'" + String(v).replace(/^'/,'');
+          payloadData[header] = v;
+        }
+      });
+      const syncHeader = headerMap.status || '同步狀態';
+      payloadData[syncHeader] = f.syncStatus || '等待同步';
+      try{
+        await fetch(CONFIG.OFFICIAL.url, {
+          method:'POST', mode:'no-cors',
+          headers:{ 'Content-Type':'text/plain;charset=utf-8' },
+          body: JSON.stringify({ action:'updateOrder',
+            data:{ ID_KEY: cache.id, payload: payloadData } })
+        });
+        Object.assign(o, { name:f.name, phone:cleanPhone(f.phone), address:f.address,
+          date:f.date, time:f.time, period:f.period, syncStatus:payloadData[syncHeader], remark:f.note });
+        isEditing.value = false; editForm.value = {};
+        showToast('更新成功');
+        setTimeout(()=>fetchSource(CONFIG.OFFICIAL), 1500);
+      }catch(e){ showToast('儲存失敗', false); }
+      saving.value = false;
+    }
+
+    /* LINE 預約狀態操作：確認收款/完成/取消（比照 dashboard updateOrderStatus） */
+    async function updateOrderStatus(actionType){
+      const o = selected.value;
+      if(!o || o._src!=='MILU' || saving.value) return;
+      const hasUserId = Boolean(o.userId);
+      const actionLabel = { CONFIRM:'確認收款', COMPLETE:'完成訂單', CANCEL:'取消訂單' }[actionType] || actionType;
+      const result = await Swal.fire({
+        title: hasUserId ? '確認發送通知？' : '確認更新訂單？',
+        text: hasUserId ? `即將${actionLabel}，並發送 LINE 通知給 ${o.name}`
+                        : `即將${actionLabel}：${o.name}（未綁定 LINE ID，僅更新試算表）`,
+        icon:'question', showCancelButton:true,
+        confirmButtonText: hasUserId ? '確定發送' : '確定更新', cancelButtonText:'取消'
+      });
+      if(!result.isConfirmed) return;
+      saving.value = true;
+      try{
+        Swal.fire({ title:'處理中...', text: hasUserId ? '正在發送通知並更新資料' : '正在更新資料',
+                    allowOutsideClick:false, didOpen:() => Swal.showLoading() });
+        const flex = buildRichFlexMessage(toDashOrder(o), actionType);
+        const payload = buildMiluPayload(o, {}, STATUS_TEXT[actionType], hasUserId, flex,
+          actionType==='CONFIRM');
+        await postMilu(payload, flex, hasUserId);
+        o.statusCode = STATUS_CODE_AFTER[actionType];
+        o.payment = STATUS_TEXT[actionType];
+        const verified = await verifySavedAmount(o.id, o.category, payload.price, payload.received, o.statusCode);
+        if(verified){ Swal.fire('成功', hasUserId ? '通知已送出！' : '資料已更新！', 'success'); showToast(actionLabel+'成功'); }
+        else Swal.fire('錯誤', '儲存可能失敗，請重試', 'error');
+      }catch(e){ Swal.fire('錯誤', '處理失敗：' + e.message, 'error'); }
+      saving.value = false;
+    }
+
+    /* 備貨狀態切換（兩來源，比照 milustock handleUpdate；MILU 寫入改用 dashboard GAS） */
+    async function updatePicking(newStatus){
+      const o = selected.value;
+      if(!o || syncingPicking.value || o.picking === newStatus) return;
+      const prev = o.picking;
+      o.picking = newStatus; /* 樂觀更新 */
+      syncingPicking.value = true;
+      try{
+        if(o._src === 'MILU'){
+          await fetch(DATA_API_URL, { method:'POST', body: JSON.stringify({
+            action:'UPDATE_ORDER', orderId:o.id, service:o.category, pickingStatus:newStatus }) });
+        }else{
+          await fetch(CONFIG.OFFICIAL.url, { method:'POST', body: JSON.stringify({
+            action:'updateStatus', row:o._row, status:newStatus, columnName:'備貨狀態' }) });
+        }
+        showToast('更新成功：' + newStatus);
+        setTimeout(()=>fetchAll(true), 1500);
+      }catch(e){
+        o.picking = prev; /* 失敗回復 */
+        showToast('同步失敗，請檢查網路', false);
+      }
+      syncingPicking.value = false;
+    }
+
+    onMounted(()=>{ fetchAll(true); setInterval(()=>fetchAll(false), 30000); });
     return { sourceList:[CONFIG.OFFICIAL,CONFIG.MILU], sysStatus, lastUpdated, loadingAny,
       orders, searchQuery, category, categories, statusTab, statusTabs, statusCounts,
       filterDate, showAll, filteredList, selected, select, copied, copyText, detailRows,
       calYear, calMonth, calendarDays, moveMonth, pickDate, dotClass,
-      formatMoney, payBadge, pickBadge, fetchAll };
+      formatMoney, payBadge, pickBadge, fetchAll, parseMoney,
+      isEditing, editForm, saving, syncingPicking, toast, pickingStates,
+      periodTags, studioPickup, timeSlots, isTimeSlotService, getLabel,
+      startEdit, cancelEdit, saveEdit, fillFullPayment, updateOrderStatus,
+      updatePicking, backToList };
   }
 }).mount('#app');
 </script>
