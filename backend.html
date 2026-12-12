@@ -211,6 +211,7 @@ function normDate(v){
 function normTime(v, src){
   if(!v) return '';
   const s = String(v).trim();
+  if(s.includes('1899') || s.includes('T')){ const d0=new Date(s); if(!isNaN(d0)){ if(src==='MILU') d0.setMinutes(d0.getMinutes()-38); return `${String(d0.getHours()).padStart(2,'0')}:${String(d0.getMinutes()).padStart(2,'0')}`; } }
   if(/^\d{1,2}:\d{2}/.test(s) || s.includes('-') || s.includes('上午') || s.includes('下午')) return s;
   const d = new Date(s);
   if(!isNaN(d)){
@@ -288,7 +289,7 @@ createApp({
     const isPaid = o => /已付款|已收款|已完成/.test(o.payment||'');
     const cutoff = computed(()=>{ const d=new Date(); d.setDate(d.getDate()-30); return d.toLocaleDateString('en-CA'); });
     const baseList = computed(()=> orders.value.filter(o =>
-      showAll.value || !o.date || o.date >= cutoff.value));
+      !(o.src==='OFFICIAL' && !isPaid(o)) && (showAll.value || !o.date || o.date >= cutoff.value)));
     const statusCounts = computed(()=>({
       ALL: baseList.value.length,
       UNPAID: baseList.value.filter(o=>!isPaid(o)&&!/已取消/.test(o.payment)).length,
@@ -313,6 +314,7 @@ createApp({
       const byDate = {};
       orders.value.forEach(o=>{
         if(!o.date || /已取消/.test(o.payment)) return;
+        if(o.src==='OFFICIAL' && !isPaid(o)) return;
         const s = byDate[o.date] ||= {unpicked:false,pending:false,has:true};
         if(o.picking!=='檢查完畢'){
           if(!o.picking || o.picking==='未撿取') s.unpicked = true;
