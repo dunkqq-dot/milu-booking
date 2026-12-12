@@ -151,7 +151,6 @@
               {{ selected._src==='OFFICIAL' ? '官網訂單' : selected.category }}
             </span>
             <span class="text-[11px] px-2 py-0.5 rounded-full font-bold" :class="payBadge(selected)">{{ selected.payment || '—' }}</span>
-            <span v-if="selected.picking" class="text-[11px] px-2 py-0.5 rounded font-bold" :class="pickBadge(selected.picking)">備貨：{{ selected.picking }}</span>
             <div class="ml-auto flex gap-2">
               <template v-if="!isEditing">
                 <button @click="startEdit" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-gray-800 text-white hover:bg-black transition"><i class="fa-solid fa-pen"></i> 編輯</button>
@@ -163,18 +162,48 @@
             </div>
           </div>
 
-          <!-- 唯讀詳情 -->
+          <!-- 唯讀詳情（區塊版） -->
           <template v-if="!isEditing">
-            <dl class="mt-4 space-y-3 text-sm">
-              <div v-for="row in detailRows" :key="row.label" class="flex gap-3">
-                <dt class="w-24 shrink-0 text-gray-400">{{ row.label }}</dt>
-                <dd class="flex-1 text-gray-800 break-words whitespace-pre-wrap">{{ row.value || '—' }}
-                  <button v-if="row.copy && row.value" @click="copyText(row.value)" class="ml-2 text-gray-300 hover:text-milu-gold" title="複製">
-                    <i class="fa-regular fa-copy text-xs"></i>
-                  </button>
-                </dd>
+            <div class="mt-4 space-y-3 text-sm">
+              <!-- 客人 -->
+              <div class="bg-gray-50 rounded-xl p-3.5 space-y-2">
+                <p class="text-[11px] font-bold text-gray-400 tracking-wider">客人</p>
+                <div class="flex items-center gap-2 flex-wrap">
+                  <span class="text-base font-bold text-gray-800">{{ selected.name || '（無姓名）' }}</span>
+                  <span v-if="selected._src==='MILU'" class="text-[10px] px-1.5 py-0.5 rounded font-bold" :class="selected.userId ? 'bg-green-100 text-green-600' : 'bg-red-100 text-red-500'">{{ selected.userId ? 'LINE ✓' : '無 LINE ID' }}</span>
+                  <span v-if="selected.lineName && selected.lineName!==selected.name" class="text-xs text-gray-400">LINE：{{ selected.lineName }}</span>
+                </div>
+                <div v-if="selected.phone" class="text-gray-700">{{ selected.phone }}
+                  <button @click="copyText(selected.phone)" class="ml-1 text-gray-300 hover:text-milu-gold" title="複製電話"><i class="fa-regular fa-copy text-xs"></i></button>
+                </div>
               </div>
-            </dl>
+              <!-- 安排 -->
+              <div class="bg-gray-50 rounded-xl p-3.5 space-y-2">
+                <p class="text-[11px] font-bold text-gray-400 tracking-wider">安排</p>
+                <div class="text-base font-bold text-gray-800">{{ fmtDateTime(selected) }}</div>
+                <div v-if="selected.address" class="text-gray-700 break-words">📍 {{ selected.address }}
+                  <button @click="copyText(selected.address)" class="ml-1 text-gray-300 hover:text-milu-gold" title="複製地址"><i class="fa-regular fa-copy text-xs"></i></button>
+                </div>
+                <div v-if="selected.venue && selected.venue.length>1" class="text-gray-500 text-xs">場地/車款：{{ selected.venue }}</div>
+                <div v-if="selected.itemType" class="text-gray-500 text-xs">品項：{{ selected.itemType }}</div>
+                <div v-if="selected.remark" class="text-gray-500 text-xs whitespace-pre-wrap">備註：{{ selected.remark }}</div>
+              </div>
+              <!-- 金額 -->
+              <div class="bg-yellow-50/60 border border-yellow-100 rounded-xl p-3.5 space-y-1.5">
+                <p class="text-[11px] font-bold text-gray-400 tracking-wider">金額</p>
+                <template v-if="selected.amount>0">
+                  <div class="flex justify-between"><span class="text-gray-500">總金額</span><span class="font-bold">NT$ {{ formatMoney(selected.amount) }}</span></div>
+                  <div v-if="selected.received!=null" class="flex justify-between"><span class="text-gray-500">已收款</span><span class="text-green-600 font-bold">NT$ {{ formatMoney(selected.received) }}</span></div>
+                  <div class="flex justify-between border-t border-yellow-200 pt-1.5">
+                    <span class="text-gray-500">{{ selected.balance>0 ? '尚欠尾款' : '尾款' }}</span>
+                    <span class="font-bold text-lg" :class="selected.balance>0 ? 'text-red-500' : 'text-green-600'">{{ selected.balance>0 ? 'NT$ '+formatMoney(selected.balance) : '已付清' }}</span>
+                  </div>
+                </template>
+                <div v-else class="font-bold text-orange-500">待報價</div>
+                <div class="text-xs text-gray-400">付款狀態：{{ selected.payment || '—' }}</div>
+                <div v-if="selected.quote" class="text-xs text-gray-400 break-all">報價單：{{ selected.quote }}</div>
+              </div>
+            </div>
             <p v-if="copied" class="text-xs text-green-500 mt-3">已複製</p>
           </template>
 
@@ -732,6 +761,13 @@ createApp({
     async function copyText(t){
       try{ await navigator.clipboard.writeText(t); copied.value=true; setTimeout(()=>copied.value=false,1500); }catch(e){}
     }
+    const fmtDateTime = (o) => {
+      if(!o.date) return o.time || '—';
+      const d = new Date(o.date + 'T00:00:00');
+      const wk = ['日','一','二','三','四','五','六'][d.getDay()];
+      const md = (d.getMonth()+1) + '/' + d.getDate() + '（' + wk + '）';
+      return md + (o.time ? ' ' + o.time : '');
+    };
     const detailRows = computed(()=>{
       const o = selected.value; if(!o) return [];
       const rows = [
@@ -974,7 +1010,7 @@ createApp({
     onMounted(()=>{ fetchAll(true); setInterval(()=>fetchAll(false), 30000); });
     return { sourceList:[CONFIG.OFFICIAL,CONFIG.MILU], sysStatus, lastUpdated, loadingAny,
       orders, searchQuery, category, categories, statusTab, statusTabs, statusCounts,
-      filterDate, showAll, filteredList, selected, select, copied, copyText, detailRows,
+      filterDate, showAll, filteredList, selected, select, copied, copyText, detailRows, fmtDateTime,
       calYear, calMonth, calendarDays, moveMonth, pickDate, dotClass,
       formatMoney, payBadge, pickBadge, fetchAll, parseMoney,
       isEditing, editForm, saving, syncingPicking, toast, pickingStates,
