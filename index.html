@@ -96,7 +96,8 @@
 
     <script>
         const config = {
-            LIFF_ID: '2004044468-w8s4Ex1k', 
+            LIFF_ID: '2004044468-w8s4Ex1k',
+            DATA_API_URL: 'https://script.google.com/macros/s/AKfycbxOIBbQJQBelKxPF__uRyA528La1w1dI-6rXmSvFpVFFJFkVd7SRdyxWiuNvDWPMxQbYw/exec',
             
             DECO: { 
                 ACTION: 'https://docs.google.com/forms/d/e/1FAIpQLSeuoWKBH5N0OD2ndd4lQY7HS-CplTGh7aN1P_KUsnIV0L22hg/formResponse', 
@@ -633,122 +634,25 @@
                 confirmButtonColor: '#C69C6D'
             });
             if (!confirmResult.isConfirmed) { backToSelect(); return false; }
-            const configEntry = config[type.toUpperCase()];
-            form.action = configEntry.ACTION;
-
-            // ==========================================
-            // [新增/修改] 處理電話號碼，強制加上 ' 號以解決 Google Sheets 0 消失問題
-            // ==========================================
-            const phoneInputId = type + '-phone';
-            const phoneInput = document.getElementById(phoneInputId);
-            
-            if (phoneInput && phoneInput.value) {
-                // 如果 input 還有 name 屬性 (第一次送出)，先存起來並移除，避免原生 form 送出不帶單引號的值
-                if (phoneInput.hasAttribute('name')) {
-                    phoneInput.setAttribute('data-entry-name', phoneInput.name);
-                    phoneInput.removeAttribute('name');
-                }
-                
-                const entryName = phoneInput.getAttribute('data-entry-name');
-                
-                // 移除舊的 hidden input (如果使用者重試提交)
-                const oldHidden = form.querySelector(`input[name="${entryName}"][type="hidden"]`);
-                if (oldHidden) oldHidden.remove();
-
-                // 檢查是否已經有 ' 號 (避免重複添加)，並建立隱藏欄位送出
-                let finalPhone = phoneInput.value;
-                if (!finalPhone.startsWith("'")) {
-                    finalPhone = "'" + finalPhone;
-                }
-                createHiddenInput(form, entryName, finalPhone);
-            }
-            // ==========================================
-            // [結束] 電話號碼處理
-            // ==========================================
-
-            // ⚠️ 關鍵：組合地址 (縣市+區域+詳細)
+            // 組合送出資料，直接送 GAS 後端寫入試算表並等待確認
+            const val = id => { const el = document.getElementById(id); return el ? el.value.trim() : ''; };
+            let location = '';
             if (type === 'deco' || type === 'delivery') {
-                const city = document.getElementById(type + '-city').value;
-                const district = document.getElementById(type + '-district').value;
-                const detail = document.getElementById(type + '-addr-detail').value;
-
+                const city = val(type + '-city'), district = val(type + '-district'), detail = val(type + '-addr-detail');
                 if (!city || !district || !detail) {
-                    Swal.fire({
-                        title: '請填寫完整地址',
-                        text: '縣市、區域與詳細地址皆為必填',
-                        icon: 'warning',
-                        confirmButtonText: '好的',
-                        confirmButtonColor: '#C69C6D'
-                    });
+                    Swal.fire({ title: '請填寫完整地址', text: '縣市、區域與詳細地址皆為必填', icon: 'warning', confirmButtonText: '好的', confirmButtonColor: '#C69C6D' });
                     return false;
                 }
-                
-                let addressInput = document.getElementById(type + '-address');
-                if (addressInput) {
-                    addressInput.value = `${city}${district}${detail}`;
-                } else {
-                     createHiddenInput(form, 'entry.' + configEntry.ADDRESS_ID, `${city}${district}${detail}`);
-                }
+                location = city + district + detail;
+            } else {
+                location = val(type + '-location');
             }
-            
-            let sysInput = null;
-            if (configEntry.SYSTEM_ID) {
-                sysInput = form.querySelector(`input[name="entry.${configEntry.SYSTEM_ID}"]`);
-                if (!sysInput) {
-                    sysInput = document.createElement('input');
-                    sysInput.type = 'hidden';
-                    sysInput.name = 'entry.' + configEntry.SYSTEM_ID;
-                    form.appendChild(sysInput);
-                }
-                if(liff.isInClient() && liff.isLoggedIn()) {
-                    try {
-                        const profile = await liff.getProfile();
-                        sysInput.value = profile.userId;
-                    } catch (e) {}
-                }
+            let userId = '';
+            if (liff.isInClient() && liff.isLoggedIn()) {
+                try { const profile = await liff.getProfile(); userId = profile.userId; } catch (e) {}
             }
-            
-            if (configEntry.PAYMENT_ID) {
-                let payInput = form.querySelector(`input[name="entry.${configEntry.PAYMENT_ID}"]`);
-                if(!payInput) {
-                    payInput = document.createElement('input');
-                    payInput.type = 'hidden';
-                    payInput.name = 'entry.' + configEntry.PAYMENT_ID;
-                    form.appendChild(payInput);
-                }
-                payInput.value = '⚠️ 未付款';
-            }
-            if (configEntry.SERVICE_ID) {
-                const serviceNameMap = { 'deco': '專人佈置', 'delivery': '氣球外送', 'trunk': '後車廂佈置', 'pickup': '工作室自取' };
-                let serviceInput = form.querySelector(`input[name="entry.${configEntry.SERVICE_ID}"]`);
-                if (!serviceInput) {
-                    serviceInput = document.createElement('input');
-                    serviceInput.type = 'hidden';
-                    serviceInput.name = 'entry.' + configEntry.SERVICE_ID;
-                    form.appendChild(serviceInput);
-                }
-                serviceInput.value = serviceNameMap[type];
-            }
-
             const dateInput = document.getElementById(type + '-date');
-            if(dateInput && dateInput.value) {
-                const parts = dateInput.value.split('-');
-                createHiddenInput(form, 'entry.' + configEntry.DATE_ID + '_year', parts[0]);
-                createHiddenInput(form, 'entry.' + configEntry.DATE_ID + '_month', parts[1]);
-                createHiddenInput(form, 'entry.' + configEntry.DATE_ID + '_day', parts[2]);
-                createHiddenInput(form, 'entry.' + configEntry.DATE_ID, dateInput.value); 
-            }
-            
             const timeInput = document.getElementById(type + '-time');
-            if(timeInput && (type === 'deco' || type === 'trunk')) {
-                 if(timeInput.value) {
-                    const parts = timeInput.value.split(':');
-                    createHiddenInput(form, 'entry.' + configEntry.TIME_ID + '_hour', parts[0]);
-                    createHiddenInput(form, 'entry.' + configEntry.TIME_ID + '_minute', parts[1]);
-                    createHiddenInput(form, 'entry.' + configEntry.TIME_ID, timeInput.value); 
-                }
-            }
-
             let terms = [];
             if(type === 'deco') {
                 terms = ["我已確認場地允許進行氣球佈置，並已通知場方。", "我了解空飄氣球漂浮時間約 6～8 小時，會安排在活動前 1-2 小時完成佈置以達最佳效果。", "關於殘膠風險： 我了解工作室使用 3M 不易殘膠布膠，並同意於 36 小時內 拆除。", "若超過 36 小時未拆除導致殘膠或漆面脫落，或因牆面材質特殊造成損損，我同意工作室不負修復或賠償責任。", "關於作業時間：我了解專人佈置需預留 至少 2 小時 的施作時間。", "我已詳細閱讀預約須知與條款"];
@@ -759,11 +663,38 @@
             } else if(type === 'trunk') {
                 terms = ["關於作業時間： 我了解後車廂佈置需預留 至少 1 小時 的施作時間，我會準時抵達。", "關於時效： 如有訂購空飄氣球我了解空飄氣球時效約 6～8 小時（依環境而異），建議於活動前 1～2 小時內完成佈置以達最佳效果。", "關於空間： 我會提前清空後車廂雜物，以便現場人員直接進行佈置。", "離場後免責： 佈置完成驗收離場後，因行駛過程晃動、溫度變化或人為因素導致的破損或位移，工作室恕不負責。", "我已詳細閱讀預約須知與條款"];
             }
-            
-            terms.forEach(t => createHiddenInput(form, 'entry.' + configEntry.TERMS_ID, t));
-
+            const payload = {
+                action: 'CREATE_ORDER',
+                service: type,
+                lineName: val(type + '-line'),
+                name: type === 'delivery' ? val('delivery-receiver') : val(type + '-name'),
+                phone: val(type + '-phone'),
+                date: dateInput ? dateInput.value : '',
+                time: timeInput ? timeInput.value : '',
+                location: location,
+                userId: userId,
+                venue: type === 'deco' ? val('deco-location') : '',
+                car: type === 'trunk' ? val('trunk-car') : '',
+                terms: terms.join(', ')
+            };
+            Swal.fire({ title: '送出中…', text: '正在確認您的預約，請勿關閉視窗', allowOutsideClick: false, showConfirmButton: false, didOpen: () => Swal.showLoading() });
+            let result = null;
+            try {
+                const resp = await fetch(config.DATA_API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=UTF-8' }, body: JSON.stringify(payload) });
+                result = await resp.json();
+            } catch (e) { result = null; }
+            if (!result || result.status !== 'success') {
+                Swal.fire({
+                    title: '送出失敗',
+                    html: '預約尚未送出成功，請檢查網路後再按一次送出。<br>若一直失敗，請截圖此畫面並透過 LINE 聯絡我們。',
+                    icon: 'error',
+                    confirmButtonText: '好的，我再試一次',
+                    confirmButtonColor: '#C69C6D'
+                });
+                return false;
+            }
+            const orderId = result.orderId || '';
             submitted = true;
-            form.submit();
 
             // 成功畫面切換 (不顯示匯款帳號，只顯示成功訊息)
             if (liff.isInClient()) {
@@ -771,7 +702,7 @@
                     title: '預約申請已送出！',
                     html: `
                         <div class="text-left text-sm text-gray-600 space-y-4">
-                            <p class="text-center font-bold text-lg text-milu-gold">感謝您的預約</p>
+                            <p class="text-center font-bold text-lg text-milu-gold">感謝您的預約</p><p class="text-center text-gray-500">訂單編號：${orderId}</p>
                             <p class="text-center text-gray-500">我們已收到您的資料，將由專人確認訂單細節後，傳送【匯款資訊】給您，請留意 LINE 訊息通知。</p>
                         </div>
                     `,
