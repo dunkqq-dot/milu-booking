@@ -22,7 +22,9 @@
   /* 桌面版放大字體與間距（手機版不變） */
   @media (min-width:768px){
     body{font-size:16px;line-height:1.6}
-    aside{width:460px!important}
+    aside{width:460px!important;margin-top:-64px;position:relative;z-index:10}
+    .summary-bar{height:64px;margin-left:460px;padding-top:6px;padding-bottom:6px}
+    .summary-bar button{padding-top:4px!important;padding-bottom:4px!important}
     .category-tabs button{font-size:15px!important;padding:10px 12px!important}
     .status-tabs button{font-size:12px!important;padding:6px 0!important}
     .order-list{padding:14px!important}
