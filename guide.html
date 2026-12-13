@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MILU 整合後台操作說明</title>
+<style>
+  body{font-family:'Noto Sans TC',system-ui,sans-serif;background:#F9F7F2;color:#333;margin:0;padding:20px;line-height:1.7}
+  .wrap{max-width:760px;margin:0 auto}
+  h1{color:#C69C6D;font-size:26px;margin-bottom:4px}
+  h2{color:#8a6d3b;font-size:19px;margin-top:32px;border-bottom:2px solid #ead9bd;padding-bottom:6px}
+  h3{font-size:16px;margin-top:20px}
+  .card{background:#fff;border-radius:14px;padding:16px 20px;margin:12px 0;box-shadow:0 1px 4px rgba(0,0,0,.06)}
+  .tag{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:700}
+  .red{background:#fee2e2;color:#dc2626}.orange{background:#ffedd5;color:#ea580c}
+  .yellow{background:#fef9c3;color:#a16207}.green{background:#dcfce7;color:#16a34a}
+  .blue{background:#dbeafe;color:#2563eb}.emerald{background:#d1fae5;color:#059669}
+  ul{padding-left:22px} li{margin:4px 0}
+  .note{background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:10px 14px;font-size:14px}
+  code{background:#f3f4f6;padding:1px 6px;border-radius:6px;font-size:13px;word-break:break-all}
+  .bar{display:inline-block;width:6px;height:16px;border-radius:3px;vertical-align:-3px;margin-right:6px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>🎈 MILU 整合後台操作說明</h1>
+<p>網址：<code>https://dunkqq-dot.github.io/milu-booking/dashboard.html</code><br>
+這個後台整合了三種訂單：<b>官方 LINE 預約</b>（專人佈置／氣球外送／後車廂佈置／工作室取貨）、<b>官網訂單</b>（宅配／外送／自取／超商取貨）、<b>備貨管理</b>。手機和電腦都能用。</p>
+
+<h2>一、畫面總覽</h2>
+<div class="card">
+<h3>最上方：今日總覽列</h3>
+<ul>
+<li><b>今天／明天</b>：當天要處理的訂單數量</li>
+<li><b>未撿取</b>：還沒開始備貨的訂單</li>
+<li><b>待報價</b>：LINE 預約還沒填金額的</li>
+<li><b>未收款／尾款</b>：還沒收完錢的筆數</li>
+</ul>
+<p>👉 點任何一個數字，下面的列表就會只顯示那一類訂單；再點一次取消。</p>
+<h3>左邊：搜尋與篩選</h3>
+<ul>
+<li><b>搜尋框</b>：輸入訂單編號、客人姓名或電話找訂單</li>
+<li><b>分類按鈕</b>：全部／專人佈置／氣球外送／工作室取貨／後車廂佈置／官網訂單</li>
+<li><b>狀態分頁</b>：全部／未付款／已付款</li>
+<li><b>小月曆</b>：有訂單的日期會出現彩色圓點，點日期只看那天的訂單，再點一次取消</li>
+<li>預設只顯示最近 30 天到未來的訂單，要看更舊的打開「顯示全部」</li>
+</ul>
+<h3>訂單卡片怎麼看</h3>
+<ul>
+<li>標籤 <span class="tag emerald">專人佈置</span> 等綠色＝LINE 預約；<span class="tag blue">官網・宅配</span> 藍色＝官網訂單，後面是配送方式（宅配／外送／自取／超商取貨）</li>
+<li>客人姓名旁 <span class="tag green">LINE ✓</span> 表示有抓到 LINE ID，可以發小卡通知；<span class="tag red">無 LINE ID</span> 表示發不了通知，要另外聯絡客人</li>
+<li>卡片左邊的色條是待處理程度：
+<span class="bar" style="background:#EF4444"></span>紅＝未撿取
+<span class="bar" style="background:#F97316"></span>橘＝待報價
+<span class="bar" style="background:#F59E0B"></span>黃＝還欠款／備貨中
+<span class="bar" style="background:#22C55E"></span>綠＝都處理好了</li>
+</ul>
+</div>
+
+<h2>二、查看訂單詳情</h2>
+<div class="card">
+<p>點任一張卡片，右邊（手機是全畫面）會顯示三個區塊：</p>
+<ul>
+<li><b>客人</b>：姓名、LINE 名稱、電話（旁邊有複製按鈕）</li>
+<li><b>安排</b>：日期時間、地址（可複製）、場地／車款、品項、備註</li>
+<li><b>金額</b>：總金額、已收款、尾款（紅色大字）或已付清、付款狀態、報價單連結</li>
+</ul>
+</div>
+
+<h2>三、備貨狀態</h2>
+<div class="card">
+<p>詳情頁下方有三個按鈕：<b>未撿取 → 已備貨 → 檢查完畢</b>，點一下就切換，馬上同步到試算表。LINE 預約和官網訂單都一樣操作。</p>
+</div>
+
+<h2>四、LINE 預約：報價、收款、完成</h2>
+<div class="card">
+<h3>填金額／改資料</h3>
+<ul>
+<li>點「編輯」，可改聯絡人、電話、日期、時間、地點、總金額、已收款；尾款會自動算</li>
+<li>客人付全額時按「⚡同上」，已收款會自動等於總金額</li>
+<li>儲存時會問：<b>儲存並發送通知</b>（客人 LINE 收到小卡）／<b>僅儲存</b>（不通知客人）</li>
+</ul>
+<h3>確認收款</h3>
+<ul>
+<li>客人匯款後，編輯填好已收款 → 按「確認收款」→ 客人收到付款確認小卡，狀態變 ✅ 已付款</li>
+<li>沒有 LINE ID 的客人不會發小卡，只更新狀態</li>
+</ul>
+<h3>完成／取消</h3>
+<ul>
+<li>服務完成後按「完成訂單」，狀態變 🏁 已完成</li>
+<li>客人取消按「取消訂單」，行事曆行程會一併刪除</li>
+</ul>
+<div class="note">⚠️ 改完金額記得等畫面跳出「儲存成功」再離開。如果跳「儲存可能失敗，請重試」，代表沒寫進試算表，請再存一次。</div>
+</div>
+
+<h2>五、官網訂單</h2>
+<div class="card">
+<ul>
+<li>官網訂單每 5 分鐘自動同步進來，包含超商取貨；<b>未付款的官網訂單不會顯示</b>，付款後才出現</li>
+<li>客人選匯款的：在 EasyStore 後台按已付款後，約 5 分鐘內這裡會自動更新成已付款並排進行事曆，不用手動改</li>
+<li>編輯官網訂單可改姓名、電話、地址、日期、時段、備註；儲存後會自動標記重新同步行事曆</li>
+<li>官網訂單的付款狀態不能在這裡改，要去 EasyStore 後台操作</li>
+</ul>
+</div>
+
+<h2>六、常見問題</h2>
+<div class="card">
+<ul>
+<li><b>畫面沒更新／看到舊版</b>：重新整理；還不行就在網址後面加 <code>?v=2</code>（數字隨便換）強制載入新版</li>
+<li><b>訂單找不到</b>：檢查分類和狀態分頁是不是選錯，或打開「顯示全部」；官網未付款訂單本來就不顯示</li>
+<li><b>金額改了客人沒收到小卡</b>：看客人姓名旁是不是「無 LINE ID」，是的話要另外用 LINE 官方帳號聯絡</li>
+<li><b>日期看起來怪怪的</b>：有些客人下單時日期會亂選，之後再改期；不確定先問客人，不要直接刪單</li>
+<li><b>資料多久更新一次</b>：後台每 30 秒自動刷新；官網新訂單約 5 分鐘內進來；LINE 新預約即時進試算表，刷新後就看得到</li>
+</ul>
+</div>
+
+<p style="color:#999;font-size:13px;margin-top:36px">MILU Balloons 內部使用 · 2026-12-13 版</p>
+</div>
+</body>
+</html>
