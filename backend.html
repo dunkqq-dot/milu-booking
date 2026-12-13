@@ -18,6 +18,30 @@
   .edit-input{width:100%;margin-top:2px;padding:8px 10px;background:#F9FAFB;border:1px solid #E5E7EB;border-radius:10px;font-size:14px;outline:none}
   .edit-input:focus{border-color:#C69C6D;background:#fff}
   .price-input{font-weight:700;font-size:18px;background:transparent;border-bottom:1px solid #D1D5DB;width:112px;text-align:right;outline:none}
+
+  /* 桌面版放大字體與間距（手機版不變） */
+  @media (min-width:768px){
+    body{font-size:16px;line-height:1.6}
+    aside{width:460px!important}
+    .summary-bar{padding:12px 16px!important;gap:12px!important}
+    .summary-bar button{padding:10px 8px!important;border-radius:14px}
+    .summary-bar .text-lg{font-size:28px!important;line-height:1.2}
+    .summary-bar .text-\[10px\]{font-size:14px!important}
+    .status-tabs button,.category-tabs button{font-size:15px!important;padding:10px 12px!important}
+    .order-list{padding:14px!important}
+    .order-list>*+*{margin-top:14px!important}
+    .order-card{padding:18px!important;line-height:1.65}
+    .order-card h3{font-size:19px}
+    .order-card .text-xs{font-size:14.5px!important}
+    .order-card .text-\[10px\]{font-size:12.5px!important;padding:3px 8px!important}
+    aside input[type=text]{font-size:15px!important;padding-top:10px!important;padding-bottom:10px!important}
+    aside .text-xs{font-size:13.5px}
+    aside .text-\[10px\]{font-size:12px}
+    main{font-size:16px;line-height:1.65}
+    main .text-xs{font-size:14px}
+    main .text-sm{font-size:16px}
+    .edit-input{font-size:16px;padding:10px 12px}
+  }
   ::-webkit-scrollbar{width:6px;height:6px}::-webkit-scrollbar-thumb{background:#ddd;border-radius:3px}
 </style>
 </head>
@@ -40,7 +64,7 @@
   </header>
 
   <!-- 今日總覽 -->
-  <div class="bg-white border-b border-gray-100 px-3 py-2 flex gap-2 overflow-x-auto shrink-0 text-center">
+  <div class="summary-bar bg-white border-b border-gray-100 px-3 py-2 flex gap-2 overflow-x-auto shrink-0 text-center">
     <button @click="summaryFilter('today')" class="flex-1 min-w-[76px] rounded-xl py-1.5 transition" :class="summaryActive==='today' ? 'bg-milu-gold text-white' : 'bg-gray-50 hover:bg-gray-100'">
       <div class="text-lg font-black leading-tight">{{ summary.today }}</div><div class="text-[10px] opacity-70">今天</div>
     </button>
@@ -69,12 +93,12 @@
                  class="w-full pl-8 pr-7 py-2 text-sm bg-white border border-gray-200 rounded-lg focus:outline-none focus:border-milu-gold">
           <button v-if="searchQuery" @click="searchQuery=''" class="absolute right-2 top-2 text-gray-300 hover:text-gray-500"><i class="fa-solid fa-times"></i></button>
         </div>
-        <div class="flex gap-1.5 overflow-x-auto pb-0.5">
+        <div class="category-tabs flex gap-1.5 overflow-x-auto pb-0.5">
           <button v-for="c in categories" :key="c" @click="category=c"
                   class="px-2.5 py-1.5 text-xs font-bold rounded-lg whitespace-nowrap transition"
                   :class="category===c ? 'bg-milu-gold text-white' : 'bg-white text-gray-500 border border-gray-200'">{{ c }}</button>
         </div>
-        <div class="flex gap-1.5">
+        <div class="status-tabs flex gap-1.5">
           <button v-for="t in statusTabs" :key="t.key" @click="statusTab=t.key"
                   class="flex-1 py-1.5 text-xs font-bold rounded-lg transition"
                   :class="statusTab===t.key ? 'bg-white shadow-sm border text-milu-gold' : 'text-gray-400 bg-gray-50'">
@@ -116,7 +140,7 @@
       </div>
 
       <!-- 訂單列表 -->
-      <div class="flex-1 overflow-y-auto p-2 space-y-2 bg-gray-50 min-h-0">
+      <div class="order-list flex-1 overflow-y-auto p-2 space-y-2 bg-gray-50 min-h-0">
         <template v-if="loadingAny && !orders.length">
           <div v-for="n in 5" :key="n" class="skeleton h-24"></div>
         </template>
@@ -124,7 +148,7 @@
           <i class="fa-regular fa-folder-open text-2xl mb-2 opacity-50 block"></i>沒有符合條件的訂單
         </div>
         <div v-for="o in filteredList" :key="o._key" @click="select(o)"
-             class="p-3.5 rounded-xl cursor-pointer bg-white border border-transparent hover:border-gray-200 card-shadow transition border-l-4" :style="{borderLeftColor: priorityColor(o)}"
+             class="order-card p-3.5 rounded-xl cursor-pointer bg-white border border-transparent hover:border-gray-200 card-shadow transition border-l-4" :style="{borderLeftColor: priorityColor(o)}"
              :class="{'active-item': selected && selected._key===o._key}">
           <div class="flex items-center gap-1.5 mb-1.5">
             <span class="text-xs font-mono text-gray-400 bg-gray-100 px-1 rounded">#{{ o.id || '—' }}</span>
