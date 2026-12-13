@@ -329,6 +329,11 @@
               此訂單已結案（{{ selected.payment }}）
             </div>
             <button v-if="!['CANCELED','REFUNDED','COMPLETED'].includes(selected.statusCode)"
+                    @click="copyOrder" :disabled="saving"
+                    class="w-full bg-white hover:bg-amber-50 text-amber-700 border border-amber-300 py-3 rounded-xl font-bold transition shadow disabled:opacity-50">
+              <i class="fa-solid fa-copy"></i> 複製成新單（改服務）
+            </button>
+            <button v-if="!['CANCELED','REFUNDED','COMPLETED'].includes(selected.statusCode)"
                     @click="updateOrderStatus('CANCEL')" :disabled="saving"
                     class="w-full bg-gray-400 hover:bg-gray-500 text-white py-3 rounded-xl font-bold transition shadow disabled:opacity-50">
               <i class="fa-solid fa-ban"></i> 取消訂單
@@ -1039,6 +1044,46 @@ createApp({
       saving.value = false;
     }
 
+    /* 複製成新單（改服務）：CREATE_ORDER 建新單，成功後詢問是否取消舊單 */
+    async function copyOrder(){
+      const o = selected.value;
+      if(!o || o._src!=='MILU' || saving.value) return;
+      const { value: service, isConfirmed } = await Swal.fire({
+        title:'複製成新單（改服務）',
+        text:`將 ${o.id} 的客人資料複製成新訂單，請選擇新服務類型`,
+        input:'select',
+        inputOptions:{ deco:'專人佈置', delivery:'氣球外送', trunk:'後車廂佈置', pickup:'工作室取貨' },
+        inputPlaceholder:'請選擇新服務',
+        showCancelButton:true, confirmButtonText:'建立新單', cancelButtonText:'取消',
+        inputValidator: v => !v && '請先選擇新服務類型'
+      });
+      if(!isConfirmed || !service) return;
+      saving.value = true;
+      try{
+        Swal.fire({ title:'建立新單中...', allowOutsideClick:false, didOpen:() => Swal.showLoading() });
+        const resp = await fetch(DATA_API_URL, { method:'POST',
+          headers:{ 'Content-Type':'text/plain;charset=UTF-8' },
+          body: JSON.stringify({ action:'CREATE_ORDER', service,
+            lineName:o.lineName||'', name:o.name||'', phone:o.phone||'',
+            date:o.date||'', time:o.time||'', location:o.address||'', userId:o.userId||'' }) });
+        const result = await resp.json().catch(()=>null);
+        if(!result || result.status!=='success') throw new Error((result && result.message) || '後端未回傳成功');
+        const newId = result.orderId || '（未回傳編號）';
+        saving.value = false;
+        const ask = await Swal.fire({
+          title:'新單建立成功',
+          html:`新訂單編號：<b>${newId}</b><br>提醒：金額與已收款不會自動帶入，請到新單補填金額（原單金額 NT$ ${formatMoney(o.amount)}、已收款 NT$ ${formatMoney(o.received)}）。<br><br>要取消舊單 ${o.id} 嗎？`,
+          icon:'success', showCancelButton:true,
+          confirmButtonText:'取消舊單', cancelButtonText:'保留舊單'
+        });
+        fetchAll(true);
+        if(ask.isConfirmed) await updateOrderStatus('CANCEL');
+      }catch(e){
+        Swal.fire('錯誤', '建立新單失敗，舊單未取消：' + e.message, 'error');
+      }
+      saving.value = false;
+    }
+
     /* 備貨狀態切換（兩來源，比照 milustock handleUpdate；MILU 寫入改用 dashboard GAS） */
     async function updatePicking(newStatus){
       const o = selected.value;
@@ -1071,7 +1116,7 @@ createApp({
       formatMoney, payBadge, pickBadge, fetchAll, parseMoney,
       isEditing, editForm, saving, syncingPicking, toast, pickingStates,
       periodTags, studioPickup, timeSlots, isTimeSlotService, getLabel,
-      startEdit, cancelEdit, saveEdit, fillFullPayment, updateOrderStatus,
+      startEdit, cancelEdit, saveEdit, fillFullPayment, updateOrderStatus, copyOrder,
       updatePicking, backToList };
   }
 }).mount('#app');
