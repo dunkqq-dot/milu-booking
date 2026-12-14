@@ -339,6 +339,11 @@
           <!-- LINE 預約狀態操作 -->
           <div v-if="selected._src==='MILU' && !isEditing" class="mt-4 space-y-2.5">
             <button v-if="selected.statusCode==='UNPAID' || selected.statusCode==='WAITING_PAYMENT'"
+                    @click="updateOrderStatus('PAYMENT_REQUEST')" :disabled="saving"
+                    class="w-full bg-blue-600 hover:bg-blue-700 text-white py-3.5 rounded-xl font-bold transition shadow disabled:opacity-50">
+              <i class="fa-solid fa-money-bill-wave"></i> 發送付款資訊{{ selected.userId ? '小卡' : '（無 LINE ID）' }}
+            </button>
+            <button v-if="selected.statusCode==='UNPAID' || selected.statusCode==='WAITING_PAYMENT'"
                     @click="updateOrderStatus('CONFIRM')" :disabled="saving"
                     class="w-full bg-[#10B981] hover:bg-green-700 text-white py-3.5 rounded-xl font-bold transition shadow disabled:opacity-50">
               <i class="fa-solid fa-check-circle"></i> 確認收款{{ selected.userId ? '並發送 LINE 小卡' : '並登記' }}
@@ -418,13 +423,21 @@ function normDate(v){
 function normTime(v, src){
   if(!v) return '';
   const s = String(v).trim();
-  if(s.includes('1899') || s.includes('T')){ const d0=new Date(s); if(!isNaN(d0)){ if(src==='MILU') d0.setMinutes(d0.getMinutes()-38); return `${String(d0.getHours()).padStart(2,'0')}:${String(d0.getMinutes()).padStart(2,'0')}`; } }
+  const fmt = d => `${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
+  /* 舊 Google 表單時間經 GAS 讀出多 38 分鐘（15:00 變 15:38），需 -38；
+     新 CREATE_ORDER 寫入的時間無此偏移（16:45 讀出約 16:44），再 -38 會變 16:06。
+     預約時間多為整點/15 分，取兩候選中較接近 15 分刻度者並吸附。 */
+  const fixMilu = d0 => {
+    const raw = new Date(d0), shifted = new Date(d0); shifted.setMinutes(shifted.getMinutes()-38);
+    const dist = d => { const m=d.getMinutes()%15; return Math.min(m,15-m); };
+    const pick = dist(shifted) <= dist(raw) ? shifted : raw;
+    pick.setMinutes(Math.round(pick.getMinutes()/5)*5);
+    return fmt(pick);
+  };
+  if(s.includes('1899') || s.includes('T')){ const d0=new Date(s); if(!isNaN(d0)) return src==='MILU' ? fixMilu(d0) : fmt(d0); }
   if(/^\d{1,2}:\d{2}/.test(s) || s.includes('-') || s.includes('上午') || s.includes('下午')) return s;
   const d = new Date(s);
-  if(!isNaN(d)){
-    if(src==='MILU') d.setMinutes(d.getMinutes()-38); /* 沿用 milustock 的時間修正 */
-    return `${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
-  }
+  if(!isNaN(d)) return src==='MILU' ? fixMilu(d) : fmt(d);
   return s;
 }
 
@@ -1042,7 +1055,7 @@ createApp({
       const o = selected.value;
       if(!o || o._src!=='MILU' || saving.value) return;
       const hasUserId = Boolean(o.userId);
-      const actionLabel = { CONFIRM:'確認收款', COMPLETE:'完成訂單', CANCEL:'取消訂單' }[actionType] || actionType;
+      const actionLabel = { CONFIRM:'確認收款', PAYMENT_REQUEST:'發送付款資訊', COMPLETE:'完成訂單', CANCEL:'取消訂單' }[actionType] || actionType;
       const result = await Swal.fire({
         title: hasUserId ? '確認發送通知？' : '確認更新訂單？',
         text: hasUserId ? `即將${actionLabel}，並發送 LINE 通知給 ${o.name}`
