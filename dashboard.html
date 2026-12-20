@@ -168,6 +168,7 @@
             <span>📅 {{ o.date || '—' }}</span><span>⏰ {{ o.time || '—' }}</span>
           </div>
           <div class="text-xs text-gray-400 mt-1 truncate">📍 {{ o.address || '—' }}</div>
+          <div v-if="o.addons && o.addons.length" class="text-xs text-amber-600 font-bold mt-1 truncate">＋加購：{{ o.addons.map(a=>a.item).join('、') }}</div>
           <div class="mt-2 pt-2 border-t border-gray-100 flex justify-between text-xs">
             <span class="text-gray-400">總額：{{ o.amount>0 ? 'NT$ '+formatMoney(o.amount) : '待報價' }}</span>
             <span v-if="o.amount>0" class="font-bold" :class="o.balance>0 ? 'text-red-400' : 'text-green-500'">
@@ -235,7 +236,15 @@
               <div class="bg-yellow-50/60 border border-yellow-100 rounded-xl p-3.5 space-y-1.5">
                 <p class="text-[11px] font-bold text-gray-400 tracking-wider">金額</p>
                 <template v-if="selected.amount>0">
-                  <div class="flex justify-between"><span class="text-gray-500">總金額</span><span class="font-bold">NT$ {{ formatMoney(selected.amount) }}</span></div>
+                  <template v-if="selected._src==='OFFICIAL'">
+                    <div class="flex justify-between"><span class="text-gray-500">官網原單</span><span>NT$ {{ formatMoney(selected.originalAmount) }}</span></div>
+                    <div v-for="(a,i) in selected.addons" :key="i" class="flex justify-between gap-3">
+                      <span class="text-gray-500">＋ 加購：{{ a.item }}<span v-if="a.note" class="block text-xs text-gray-400">文字：{{ a.note }}</span></span>
+                      <span class="shrink-0">NT$ {{ formatMoney(a.amount) }}<span class="block text-xs text-right" :class="a.paid?'text-green-600':'text-red-500'">{{ a.paid?'已收款':'未收款' }}</span></span>
+                    </div>
+                    <div class="flex justify-between border-t border-yellow-200 pt-1.5"><span class="text-gray-500">總額</span><span class="font-bold">NT$ {{ formatMoney(selected.amount) }}</span></div>
+                  </template>
+                  <div v-else class="flex justify-between"><span class="text-gray-500">總金額</span><span class="font-bold">NT$ {{ formatMoney(selected.amount) }}</span></div>
                   <div v-if="selected.received!=null" class="flex justify-between"><span class="text-gray-500">已收款</span><span class="text-green-600 font-bold">NT$ {{ formatMoney(selected.received) }}</span></div>
                   <div class="flex justify-between border-t border-yellow-200 pt-1.5">
                     <span class="text-gray-500">{{ selected.balance>0 ? '尚欠尾款' : '尾款' }}</span>
@@ -245,6 +254,19 @@
                 <div v-else class="font-bold text-orange-500">待報價</div>
                 <div class="text-xs text-gray-400">付款狀態：{{ selected.payment || '—' }}</div>
                 <div v-if="selected.quote" class="text-xs text-gray-400 break-all">報價單：{{ selected.quote }}</div>
+                <template v-if="selected._src==='OFFICIAL'">
+                  <button @click="showAddonForm=!showAddonForm" class="w-full mt-2 bg-amber-500 hover:bg-amber-600 text-white py-2.5 rounded-xl font-bold transition">＋ 新增加購</button>
+                  <div v-if="showAddonForm" class="mt-2 bg-white border border-amber-200 rounded-xl p-3 space-y-2.5">
+                    <label class="block"><span class="text-xs text-gray-400">加購品項</span>
+                      <input v-model="addonForm.item" class="edit-input" placeholder="例：祝賀板50×30"></label>
+                    <label class="block"><span class="text-xs text-gray-400">金額</span>
+                      <input v-model.number="addonForm.amount" type="number" min="0" class="edit-input" placeholder="例：1500"></label>
+                    <label class="block"><span class="text-xs text-gray-400">客製文字／備註</span>
+                      <input v-model="addonForm.note" class="edit-input" placeholder="例：文字已用LINE提供"></label>
+                    <label class="flex items-center gap-2 text-sm text-gray-700"><input v-model="addonForm.paid" type="checkbox" class="accent-[#C69C6D]"> 已收款</label>
+                    <button @click="saveAddon" :disabled="savingAddon" class="w-full bg-gray-800 hover:bg-black text-white py-2.5 rounded-xl font-bold transition disabled:opacity-50">{{ savingAddon ? '儲存中...' : '儲存加購' }}</button>
+                  </div>
+                </template>
               </div>
             </div>
             <p v-if="copied" class="text-xs text-green-500 mt-3">已複製</p>
@@ -674,6 +696,24 @@ const sendToMake = async (payload, flex) => {
 };
 
 
+/* 官網加購：試算表 S 欄「加購紀錄」JSON；K 總金額維持官網原單，不覆寫 */
+function parseAddons(raw){
+  try{
+    const arr = typeof raw==='string' ? JSON.parse(raw||'[]') : (raw||[]);
+    if(!Array.isArray(arr)) return [];
+    return arr.filter(a=>a && String(a.item||'').trim()).map(a=>({
+      item:String(a.item).trim(), amount:parseMoney(a.amount),
+      note:String(a.note||'').trim(), paid:!!a.paid, createdAt:String(a.createdAt||'') }));
+  }catch(e){ return []; }
+}
+function addonRemarkLines(addons){
+  return (addons||[]).map(a=>`【加購】${a.item} NT$${(a.amount||0).toLocaleString()}（${a.paid?'已收款':'未收款'}）${a.note?'文字：'+a.note:''}`);
+}
+function mergeAddonRemark(remark, addons){
+  const base = String(remark||'').split('\n').filter(l=>l.trim() && l.trim()!=='-' && !l.trim().startsWith('【加購】')).join('\n');
+  return [base, ...addonRemarkLines(addons)].filter(Boolean).join('\n') || '-';
+}
+
 createApp({
   setup(){
     const ordersBySrc = ref({ OFFICIAL:[], MILU:[] });
@@ -683,6 +723,8 @@ createApp({
     const filterDate = ref(''), showAll = ref(false), selected = ref(null), copied = ref(false);
     const isEditing = ref(false), editForm = ref({}), saving = ref(false);
     const syncingPicking = ref(false), toast = ref(null);
+    const showAddonForm = ref(false), savingAddon = ref(false);
+    const addonForm = ref({ item:'', amount:null, note:'', paid:false });
     const pickingStates = PICKING_STATES;
     const periodTags = ['不指定','13:00 前','14:00-18:00'];           /* 移植自 ESbackend PERIOD_TAGS */
     const studioPickup = { '板橋工作室':'板橋工作室自取', '台中工作室':'台中工作室自取' }; /* ESbackend STUDIO_PICKUP */
@@ -700,15 +742,22 @@ createApp({
     const loadingAny = computed(()=> Object.values(sysStatus.value).some(s=>s.state==='loading'));
 
     function normalizeOfficial(o){
-      const amount = parseMoney(findVal(o,'amount'));
+      const originalAmount = parseMoney(findVal(o,'amount'));
+      const addons = parseAddons(o['加購紀錄']);
+      const addonTotal = addons.reduce((sum,a)=>sum+a.amount,0);
+      const addonPaid = addons.filter(a=>a.paid).reduce((sum,a)=>sum+a.amount,0);
+      const amount = originalAmount + addonTotal;
       const payment = findVal(o,'payment') || (o['狀態'] ? String(o['狀態']) : '');
+      const originalPaid = /已付款|已收款|PAID/i.test(payment);
       const headerMap = {};
       Object.keys(ES_FIELD_DEFINITIONS).forEach(f => { headerMap[f] = getRealKey(o, f); });
       return { _src:'OFFICIAL', _key:'OFFICIAL-'+(findVal(o,'id')||o.__row__), _raw:o, _headerMap:headerMap, _row:o.__row__,
         id:findVal(o,'id'), category:'官網訂單', name:findVal(o,'name'), phone:findVal(o,'phone'),
         date:normDate(findVal(o,'date')), time:normTime(findVal(o,'time'),'OFFICIAL'),
         address:findVal(o,'address'), payment, picking:findVal(o,'picking'),
-        amount, received:null, balance:/已付款|已收款|PAID/i.test(payment)?0:amount,
+        amount, originalAmount, addons, addonTotal,
+        received:(originalPaid?originalAmount:0)+addonPaid,
+        balance:Math.max(amount-((originalPaid?originalAmount:0)+addonPaid),0),
         remark:findVal(o,'remark'), itemType:findVal(o,'itemType'), delivery:String(o['配送方式']||''),
         period: headerMap.period ? String(o[headerMap.period] ?? '').trim() : '',
         syncStatus: headerMap.status ? String(o[headerMap.status] ?? '').trim() : '' };
@@ -723,7 +772,7 @@ createApp({
         time:normTime(row[6],'MILU'), address:String(row[7]||''), payment:String(row[10]||''),
         picking:String(row[21]||''), amount, received,
         balance: row[13]!==''&&row[13]!=null ? parseMoney(row[13]) : Math.max(amount-received,0),
-        venue:String(row[18]||''), quote:String(row[20]||''),
+        venue:String(row[18]||''), quote:String(row[20]||''), addons:[], originalAmount:amount,
         userId:String(row[9]||''), statusCode:miluStatusCode(row[10]) };
     }
 
@@ -764,7 +813,7 @@ createApp({
       const tm = new Date(); tm.setDate(tm.getDate()+1);
       const tomorrow = tm.toLocaleDateString('en-CA');
       const act = baseList.value.filter(o=>!/已取消|已完成/.test(o.payment||''));
-      const unpaidList = act.filter(o=>o._src==='MILU' && o.amount>0 && o.balance>0);
+      const unpaidList = act.filter(o=>o.amount>0 && o.balance>0);
       return {
         today: act.filter(o=>o.date===today).length,
         tomorrow: act.filter(o=>o.date===tomorrow).length,
@@ -805,10 +854,10 @@ createApp({
       if(filterDate.value) r = r.filter(o=>o.date===filterDate.value);
       if(summaryActive.value==='unpicked') r = r.filter(o=>o.picking==='未撿取');
       if(summaryActive.value==='unquoted') r = r.filter(o=>o._src==='MILU' && !(o.amount>0));
-      if(summaryActive.value==='unpaid') r = r.filter(o=>o._src==='MILU' && o.amount>0 && o.balance>0 && !/已取消|已完成/.test(o.payment||''));
+      if(summaryActive.value==='unpaid') r = r.filter(o=>o.amount>0 && o.balance>0 && !/已取消|已完成/.test(o.payment||''));
       if(searchQuery.value){
         const q = searchQuery.value.toLowerCase();
-        r = r.filter(o=> [o.id,o.name,o.phone,o.lineName||''].some(v=>String(v).toLowerCase().includes(q)));
+        r = r.filter(o=> [o.id,o.name,o.phone,o.lineName||'',...(o.addons||[]).flatMap(a=>[a.item,a.note])].some(v=>String(v).toLowerCase().includes(q)));
       }
       return [...r].sort((a,b)=> (a.date+a.time).localeCompare(b.date+b.time));
     });
@@ -845,6 +894,8 @@ createApp({
     const select = o => {
       if(isEditing.value){ showToast('編輯中，請先儲存或取消', false); return; }
       selected.value = o;
+      showAddonForm.value = false;
+      addonForm.value = { item:'', amount:null, note:'', paid:false };
     };
     const backToList = () => {
       if(isEditing.value){ showToast('編輯中，請先儲存或取消', false); return; }
@@ -1021,7 +1072,7 @@ createApp({
       const cache = { id:o.id ? '#'+String(o.id).replace(/^#+/,'') : '',
         name:f.name, phone:f.phone, address:f.address, date:f.date, time:f.time,
         period:f.period, uid: headerMap.uid ? String(o._raw[headerMap.uid] ?? '') : '',
-        status:f.syncStatus, note:f.note };
+        status:f.syncStatus, note:mergeAddonRemark(f.note, o.addons) };
       const payloadData = {};
       Object.keys(cache).forEach(field => {
         const header = headerMap[field];
@@ -1042,12 +1093,45 @@ createApp({
             data:{ ID_KEY: cache.id, payload: payloadData } })
         });
         Object.assign(o, { name:f.name, phone:cleanPhone(f.phone), address:f.address,
-          date:f.date, time:f.time, period:f.period, syncStatus:payloadData[syncHeader], remark:f.note });
+          date:f.date, time:f.time, period:f.period, syncStatus:payloadData[syncHeader], remark:cache.note });
         isEditing.value = false; editForm.value = {};
         showToast('更新成功');
         setTimeout(()=>fetchSource(CONFIG.OFFICIAL), 1500);
       }catch(e){ showToast('儲存失敗', false); }
       saving.value = false;
+    }
+
+    /* 官網加購儲存：只寫 S 加購紀錄 + L 備註加購行，不改 K 原單金額、不動同步狀態/行事曆 */
+    async function saveAddon(){
+      const o = selected.value;
+      if(!o || o._src!=='OFFICIAL' || savingAddon.value) return;
+      const item = String(addonForm.value.item||'').trim();
+      const amount = parseMoney(addonForm.value.amount);
+      if(!item){ showToast('請填加購品項', false); return; }
+      if(!(amount>0)){ showToast('請填加購金額', false); return; }
+      const addons = [...(o.addons||[]), { item, amount,
+        note:String(addonForm.value.note||'').trim(), paid:!!addonForm.value.paid,
+        createdAt:new Date().toLocaleDateString('en-CA') }];
+      const remark = mergeAddonRemark(o.remark, addons);
+      savingAddon.value = true;
+      try{
+        const resp = await fetch(CONFIG.OFFICIAL.url, {
+          method:'POST', headers:{ 'Content-Type':'text/plain;charset=utf-8' },
+          body: JSON.stringify({ action:'updateOrder',
+            data:{ ID_KEY:'#'+String(o.id).replace(/^#+/,''),
+              payload:{ '加購紀錄':JSON.stringify(addons), '備註':remark } } })
+        });
+        const result = await resp.json().catch(()=>null);
+        if(!result || result.status!=='success') throw new Error('後端未回傳成功');
+        await fetchSource(CONFIG.OFFICIAL);
+        const fresh = ordersBySrc.value.OFFICIAL.find(x=>x._key===o._key);
+        if(!fresh || (fresh.addons||[]).length !== addons.length) throw new Error('讀回驗證失敗');
+        selected.value = fresh;
+        showAddonForm.value = false;
+        addonForm.value = { item:'', amount:null, note:'', paid:false };
+        showToast('加購已儲存');
+      }catch(e){ showToast('加購儲存失敗：'+e.message, false); }
+      savingAddon.value = false;
     }
 
     /* LINE 預約狀態操作：確認收款/完成/取消（比照 dashboard updateOrderStatus） */
@@ -1154,6 +1238,7 @@ createApp({
       isEditing, editForm, saving, syncingPicking, toast, pickingStates,
       periodTags, studioPickup, timeSlots, isTimeSlotService, getLabel,
       startEdit, cancelEdit, saveEdit, fillFullPayment, updateOrderStatus, copyOrder,
+      showAddonForm, addonForm, savingAddon, saveAddon,
       updatePicking, backToList };
   }
 }).mount('#app');
