@@ -373,7 +373,7 @@
             <button v-if="selected.statusCode==='CONFIRMED'"
                     @click="updateOrderStatus('COMPLETE')" :disabled="saving"
                     class="w-full bg-blue-600 hover:bg-blue-700 text-white py-3.5 rounded-xl font-bold transition shadow disabled:opacity-50">
-              <i class="fa-solid fa-flag-checkered"></i> 完成訂單（結案）
+              <i class="fa-solid fa-flag-checkered"></i> 完成訂單（結案，選店家寄評論邀請）
             </button>
             <div v-if="['COMPLETED','CANCELED','REFUNDED'].includes(selected.statusCode)"
                  class="text-center py-3 bg-gray-100 text-gray-500 rounded-xl font-bold border border-gray-200 text-sm">
@@ -390,6 +390,18 @@
               <i class="fa-solid fa-ban"></i> 取消訂單
             </button>
             <p class="text-center text-[11px] text-gray-400">* 操作將同步更新試算表{{ selected.userId ? '並發送 LINE 通知' : '（未綁定 LINE ID，僅更新試算表）' }}</p>
+          </div>
+
+          <!-- 官網訂單完成：選店家記錄評論邀請（無 LINE ID 只記錄不傳送） -->
+          <div v-if="selected._src==='OFFICIAL' && !isEditing" class="mt-4 space-y-2.5">
+            <div v-if="selected.reviewStore" class="text-center py-3 bg-blue-50 text-blue-700 rounded-xl font-bold border border-blue-100 text-sm">
+              評論邀請已記錄（{{ selected.reviewStore }}店）{{ selected.reviewCode ? '・優惠碼 ' + selected.reviewCode : '' }}{{ selected.userId ? '，隔天自動傳 LINE' : '，無 LINE ID 只記錄不傳送' }}
+            </div>
+            <button v-else @click="completeOfficialReview" :disabled="saving"
+                    class="w-full bg-blue-600 hover:bg-blue-700 text-white py-3.5 rounded-xl font-bold transition shadow disabled:opacity-50">
+              <i class="fa-solid fa-flag-checkered"></i> 完成訂單（結案，選店家寄評論邀請）
+            </button>
+            <p class="text-center text-[11px] text-gray-400">* {{ selected.userId ? '隔天自動傳 LINE 評論邀請＋老客優惠碼' : '此單無 LINE ID，僅記錄不傳送' }}</p>
           </div>
         </div>
       </div>
@@ -760,7 +772,13 @@ createApp({
         balance:Math.max(amount-((originalPaid?originalAmount:0)+addonPaid),0),
         remark:findVal(o,'remark'), itemType:findVal(o,'itemType'), delivery:String(o['配送方式']||''),
         period: headerMap.period ? String(o[headerMap.period] ?? '').trim() : '',
-        syncStatus: headerMap.status ? String(o[headerMap.status] ?? '').trim() : '' };
+        syncStatus: headerMap.status ? String(o[headerMap.status] ?? '').trim() : '',
+        userId: String(o['LINE UID'] || '').trim(),
+        reviewStore: String(o['評論店家'] || '').trim(),
+        reviewCode: String(o['評論優惠碼'] || '').trim(),
+        reviewDiscount: parseMoney(o['評論折抵']),
+        reviewExpiry: String(o['評論期限'] || '').trim(),
+        reviewSendStatus: String(o['評論傳送狀態'] || '').trim() };
     }
     function normalizeMilu(row){
       /* MILU 列欄位：0編號 2 LINE名 3聯絡人 4電話 5日期 6時間 7地點 8服務 10付款狀態
@@ -1140,6 +1158,22 @@ createApp({
       if(!o || o._src!=='MILU' || saving.value) return;
       const hasUserId = Boolean(o.userId);
       const actionLabel = { CONFIRM:'確認收款', PAYMENT_REQUEST:'發送付款資訊', COMPLETE:'完成訂單', CANCEL:'取消訂單' }[actionType] || actionType;
+      /* 完成時選接單店家（外縣市也由人員選），隔天自動傳該店評論邀請＋老客優惠碼 */
+      let reviewStore = '';
+      if(actionType === 'COMPLETE'){
+        const pick = await Swal.fire({
+          title:'這單是哪家店接的？',
+          text: hasUserId ? '完成後隔天會自動傳該店的 Google 評論邀請＋老客優惠碼給客人'
+                          : '此單無 LINE ID，只會記錄評論邀請、不傳送',
+          input:'select',
+          inputOptions:{ '板橋':'板橋店', '台中':'台中店' },
+          inputPlaceholder:'請選擇店家',
+          showCancelButton:true, confirmButtonText:'完成訂單', cancelButtonText:'取消',
+          inputValidator: v => !v && '請先選擇店家'
+        });
+        if(!pick.isConfirmed || !pick.value) return;
+        reviewStore = pick.value;
+      }
       const result = await Swal.fire({
         title: hasUserId ? '確認發送通知？' : '確認更新訂單？',
         text: hasUserId ? `即將${actionLabel}，並發送 LINE 通知給 ${o.name}`
@@ -1153,15 +1187,73 @@ createApp({
         Swal.fire({ title:'處理中...', text: hasUserId ? '正在發送通知並更新資料' : '正在更新資料',
                     allowOutsideClick:false, didOpen:() => Swal.showLoading() });
         const flex = buildRichFlexMessage(toDashOrder(o), actionType);
-        const payload = buildMiluPayload(o, {}, STATUS_TEXT[actionType], hasUserId, flex,
+        const statusText = actionType==='COMPLETE' && reviewStore
+          ? `${STATUS_TEXT[actionType]}・${reviewStore}` : STATUS_TEXT[actionType];
+        const payload = buildMiluPayload(o, {}, statusText, hasUserId, flex,
           actionType==='CONFIRM');
         await postMilu(payload, flex, hasUserId);
         o.statusCode = STATUS_CODE_AFTER[actionType];
-        o.payment = STATUS_TEXT[actionType];
+        o.payment = statusText;
         const verified = await verifySavedAmount(o.id, o.category, payload.price, payload.received, o.statusCode);
         if(verified){ Swal.fire('成功', hasUserId ? '通知已送出！' : '資料已更新！', 'success'); showToast(actionLabel+'成功'); }
         else Swal.fire('錯誤', '儲存可能失敗，請重試', 'error');
       }catch(e){ Swal.fire('錯誤', '處理失敗：' + e.message, 'error'); }
+      saving.value = false;
+    }
+
+    /* 評論邀請優惠：自取/小單折50；佈置/外送 5% 上限300（不足50以50計）；期限3個月 */
+    function reviewDiscountFor(serviceOrDelivery, amount){
+      if(/取貨|自取/.test(serviceOrDelivery||'')) return 50;
+      return Math.min(300, Math.max(50, Math.round((amount||0) * 0.05)));
+    }
+    function reviewExpiryDate(){
+      const d = new Date(); d.setDate(d.getDate() + 1); d.setMonth(d.getMonth() + 3);
+      return d.toLocaleDateString('en-CA');
+    }
+    function makeReviewCode(orderId){
+      const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+      let suffix = '';
+      for(let i=0;i<4;i++) suffix += chars[Math.floor(Math.random()*chars.length)];
+      return 'MILU' + String(orderId||'').replace(/\D/g,'').slice(-4).padStart(4,'0') + suffix;
+    }
+    /* 官網訂單完成：選店家後寫入官網試算表 T:X，隔天由排程傳 LINE；無 LINE ID 只記錄 */
+    async function completeOfficialReview(){
+      const o = selected.value;
+      if(!o || o._src!=='OFFICIAL' || saving.value) return;
+      const pick = await Swal.fire({
+        title:'這單是哪家店接的？',
+        text: o.userId ? '完成後隔天會自動傳該店的 Google 評論邀請＋老客優惠碼給客人'
+                       : '此單無 LINE ID，只會記錄評論邀請、不傳送',
+        input:'select',
+        inputOptions:{ '板橋':'板橋店', '台中':'台中店' },
+        inputPlaceholder:'請選擇店家',
+        showCancelButton:true, confirmButtonText:'完成訂單', cancelButtonText:'取消',
+        inputValidator: v => !v && '請先選擇店家'
+      });
+      if(!pick.isConfirmed || !pick.value) return;
+      const store = pick.value;
+      const code = makeReviewCode(o.id);
+      const discount = reviewDiscountFor(o.delivery, o.amount);
+      const expiry = reviewExpiryDate();
+      saving.value = true;
+      try{
+        const resp = await fetch(CONFIG.OFFICIAL.url, {
+          method:'POST', headers:{ 'Content-Type':'text/plain;charset=utf-8' },
+          body: JSON.stringify({ action:'updateOrder',
+            data:{ ID_KEY:'#'+String(o.id).replace(/^#+/,''),
+              payload:{ '評論店家':store, '評論優惠碼':code, '評論折抵':discount,
+                        '評論期限':expiry, '評論傳送狀態': o.userId ? '待傳送' : '無 LINE ID，只記錄' } } })
+        });
+        const result = await resp.json().catch(()=>null);
+        if(!result || result.status!=='success') throw new Error('後端未回傳成功');
+        await fetchSource(CONFIG.OFFICIAL);
+        const fresh = ordersBySrc.value.OFFICIAL.find(x=>x._key===o._key);
+        if(!fresh || fresh.reviewStore !== store || fresh.reviewCode !== code) throw new Error('讀回驗證失敗');
+        selected.value = fresh;
+        Swal.fire('完成', o.userId ? `已記錄${store}店，隔天自動傳評論邀請＋優惠碼 ${code}`
+                                   : `已記錄${store}店（無 LINE ID，只記錄不傳送），優惠碼 ${code}`, 'success');
+        showToast('完成訂單成功');
+      }catch(e){ Swal.fire('錯誤', '記錄失敗：' + e.message, 'error'); }
       saving.value = false;
     }
 
@@ -1237,7 +1329,7 @@ createApp({
       formatMoney, payBadge, pickBadge, fetchAll, parseMoney,
       isEditing, editForm, saving, syncingPicking, toast, pickingStates,
       periodTags, studioPickup, timeSlots, isTimeSlotService, getLabel,
-      startEdit, cancelEdit, saveEdit, fillFullPayment, updateOrderStatus, copyOrder,
+      startEdit, cancelEdit, saveEdit, fillFullPayment, updateOrderStatus, copyOrder, completeOfficialReview,
       showAddonForm, addonForm, savingAddon, saveAddon,
       updatePicking, backToList };
   }
