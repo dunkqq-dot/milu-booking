@@ -1201,10 +1201,9 @@ createApp({
       saving.value = false;
     }
 
-    /* 評論邀請優惠：自取/小單折50；佈置/外送 5% 上限300（不足50以50計）；期限3個月 */
+    /* 評論邀請優惠：統一 5% 上限300；期限3個月 */
     function reviewDiscountFor(serviceOrDelivery, amount){
-      if(/取貨|自取/.test(serviceOrDelivery||'')) return 50;
-      return Math.min(300, Math.max(50, Math.round((amount||0) * 0.05)));
+      return Math.min(300, Math.round((amount||0) * 0.05));
     }
     function reviewExpiryDate(){
       const d = new Date(); d.setDate(d.getDate() + 1); d.setMonth(d.getMonth() + 3);
