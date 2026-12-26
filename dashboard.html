@@ -1201,12 +1201,12 @@ createApp({
       saving.value = false;
     }
 
-    /* 評論邀請優惠：統一 5% 上限300；期限3個月 */
+    /* 評論邀請優惠：統一 5% 上限300；期限6個月 */
     function reviewDiscountFor(serviceOrDelivery, amount){
       return Math.min(300, Math.round((amount||0) * 0.05));
     }
     function reviewExpiryDate(){
-      const d = new Date(); d.setDate(d.getDate() + 1); d.setMonth(d.getMonth() + 3);
+      const d = new Date(); d.setDate(d.getDate() + 1); d.setMonth(d.getMonth() + 6);
       return d.toLocaleDateString('en-CA');
     }
     function makeReviewCode(orderId){
