@@ -794,7 +794,10 @@ createApp({
         userId:String(row[9]||''), statusCode:miluStatusCode(row[10]) };
     }
 
+    const fetchInFlight = {};
     async function fetchSource(conf){
+      if(fetchInFlight[conf.id]) return fetchInFlight[conf.id]; /* 避免 30 秒自動更新與手動重抓疊在一起 */
+      const task = (async () => {
       sysStatus.value[conf.id] = { state:'loading', count: ordersBySrc.value[conf.id].length };
       try{
         const res = await fetch(`${conf.url}?${conf.params}&t=${Date.now()}`);
@@ -814,7 +817,12 @@ createApp({
         }
       }catch(e){
         sysStatus.value[conf.id] = { state:'error', count: ordersBySrc.value[conf.id].length };
+      } finally {
+        delete fetchInFlight[conf.id];
       }
+      })();
+      fetchInFlight[conf.id] = task;
+      return task;
     }
     function fetchAll(force){
       if(isEditing.value && !force) return; /* 編輯中暫停自動更新，避免覆蓋表單 */
@@ -1011,17 +1019,33 @@ createApp({
         : Promise.resolve();
       await Promise.all([p1, p2]);
     }
-    /* 儲存後驗證（簡化版 verifySavedAmount）：等 3 秒重抓 MILU 比對金額/已收款/狀態 */
+    /* 儲存後驗證：只查該筆（不再固定等 3 秒＋整包重抓），短間隔重試等 GAS 寫入生效 */
     async function verifySavedAmount(oid, service, price, received, expectedStatusCode){
-      await new Promise(r => setTimeout(r, 3000));
-      await fetchSource(CONFIG.MILU);
-      const checked = ordersBySrc.value.MILU.find(r => r.id === oid && r.category === service)
-                   || ordersBySrc.value.MILU.find(r => r.id === oid);
-      if(!checked) return false;
-      if(parseMoney(checked.amount) !== parseMoney(price)) return false;
-      if(parseMoney(checked.received) !== parseMoney(received)) return false;
-      if(expectedStatusCode && checked.statusCode !== expectedStatusCode) return false;
-      return true;
+      const conf = CONFIG.MILU;
+      for(let attempt = 0; attempt < 6; attempt++){
+        if(attempt) await new Promise(r => setTimeout(r, 600));
+        try{
+          const q = `mode=api&orderId=${encodeURIComponent(oid)}&service=${encodeURIComponent(service || '')}&t=${Date.now()}`;
+          const res = await fetch(`${conf.url}?${q}`);
+          const json = JSON.parse(await res.text());
+          if(!Array.isArray(json)) continue;
+          const rows = json.filter(r => Array.isArray(r) && r.length > 5 && r[0]).map(normalizeMilu);
+          const checked = rows.find(r => r.id === oid && r.category === service)
+                       || rows.find(r => r.id === oid);
+          if(!checked) continue;
+          if(parseMoney(checked.amount) !== parseMoney(price)) continue;
+          if(parseMoney(checked.received) !== parseMoney(received)) continue;
+          if(expectedStatusCode && checked.statusCode !== expectedStatusCode) continue;
+          /* 把驗證到的新資料直接換進列表，不必等整包重抓才看得到 */
+          const idx = ordersBySrc.value.MILU.findIndex(r => r._key === checked._key);
+          if(idx >= 0) ordersBySrc.value.MILU.splice(idx, 1, checked);
+          if(selected.value && selected.value._key === checked._key) selected.value = checked;
+          fetchSource(conf); /* 背景同步整包，不擋成功訊息 */
+          return true;
+        }catch(e){ /* 單次查詢失敗就下一輪重試 */ }
+      }
+      await fetchSource(conf); /* 驗證不到時整包重抓一次，讓畫面至少是最新狀態 */
+      return false;
     }
 
     function startEdit(){
@@ -1114,7 +1138,7 @@ createApp({
           date:f.date, time:f.time, period:f.period, syncStatus:payloadData[syncHeader], remark:cache.note });
         isEditing.value = false; editForm.value = {};
         showToast('更新成功');
-        setTimeout(()=>fetchSource(CONFIG.OFFICIAL), 1500);
+        setTimeout(()=>fetchSource(CONFIG.OFFICIAL), 300);
       }catch(e){ showToast('儲存失敗', false); }
       saving.value = false;
     }
@@ -1312,7 +1336,7 @@ createApp({
             action:'updateStatus', row:o._row, status:newStatus, columnName:'備貨狀態' }) });
         }
         showToast('更新成功：' + newStatus);
-        setTimeout(()=>fetchAll(true), 1500);
+        setTimeout(()=>fetchAll(true), 500);
       }catch(e){
         o.picking = prev; /* 失敗回復 */
         showToast('同步失敗，請檢查網路', false);
