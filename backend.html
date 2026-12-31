@@ -965,7 +965,7 @@ createApp({
     const intakeStats = computed(()=>{
       const nowD = new Date(); const today0 = new Date(nowD.getFullYear(),nowD.getMonth(),nowD.getDate());
       const monday = new Date(today0); monday.setDate(monday.getDate() - ((today0.getDay()+6)%7));
-      const seenId = new Set(), seenDup = new Set();
+      const seenId = new Set(), seenDup = new Map();
       const blank = () => ({total:0,'板橋':0,'台中':0,'未標記':0});
       const today = blank(), week = blank();
       for(const o of orders.value){
@@ -977,7 +977,7 @@ createApp({
         const dupKey = [o._src,o.phone,o.date,o.time,o.amount].join('|');
         if(o.phone && o.date && seenDup.has(dupKey) &&
            Math.abs(o.createdAt - (seenDup.get(dupKey+'_t')||0)) < 10*60*1000) continue;
-        if(o.phone && o.date){ seenDup.add(dupKey); seenDup.set(dupKey+'_t', +o.createdAt); }
+        if(o.phone && o.date){ seenDup.set(dupKey, true); seenDup.set(dupKey+'_t', +o.createdAt); }
         const bucket = o.studio || '未標記';
         if(o.createdAt >= monday){ week.total++; week[bucket]++; }
         if(o.createdAt >= today0){ today.total++; today[bucket]++; }
