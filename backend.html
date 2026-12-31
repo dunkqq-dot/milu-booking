@@ -42,6 +42,15 @@
     main .text-sm{font-size:16px}
     .edit-input{font-size:16px;padding:10px 12px}
   }
+  /* iOS Safari: 100vh 含工具列底下區域會裁掉底部，改用 dvh */
+  #app{height:100vh;height:100dvh}
+  .order-list{-webkit-overflow-scrolling:touch}
+  main{-webkit-overflow-scrolling:touch;padding-bottom:env(safe-area-inset-bottom)}
+  /* 手機：篩選/統計/月曆太高會把訂單列表擠到看不到，改為篩選區限高可捲、列表保底 */
+  @media (max-width:767px){
+    .sidebar-filters{flex:0 1 auto;min-height:0;max-height:46dvh;overflow-y:auto;-webkit-overflow-scrolling:touch}
+    .order-list{flex:1 1 0;min-height:120px}
+  }
   ::-webkit-scrollbar{width:6px;height:6px}::-webkit-scrollbar-thumb{background:#ddd;border-radius:3px}
 </style>
 </head>
@@ -86,7 +95,7 @@
     <!-- 左側欄：搜尋/分類/狀態/月曆/列表 -->
     <aside class="w-full md:w-[380px] shrink-0 bg-white border-r border-gray-200 flex-col min-h-0"
            :class="selected ? 'hidden md:flex' : 'flex'">
-      <div class="p-3 space-y-2.5 border-b border-gray-100 bg-[#F9F7F2] shrink-0">
+      <div class="sidebar-filters p-3 space-y-2.5 border-b border-gray-100 bg-[#F9F7F2] md:shrink-0">
         <div class="relative">
           <i class="fa-solid fa-magnifying-glass absolute left-3 top-2.5 text-gray-300 text-xs"></i>
           <input v-model="searchQuery" type="text" placeholder="搜尋編號、姓名、電話…"
