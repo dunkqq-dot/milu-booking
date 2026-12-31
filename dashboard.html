@@ -105,6 +105,21 @@
             {{ t.label }} <span class="font-mono">{{ statusCounts[t.key] }}</span>
           </button>
         </div>
+        <div class="flex gap-1.5">
+          <button v-for="t in studioTabs" :key="t.key" @click="studioFilter=t.key"
+                  class="flex-1 py-1.5 text-xs font-bold rounded-lg transition"
+                  :class="studioFilter===t.key ? 'bg-milu-gold text-white' : 'text-gray-500 bg-white border border-gray-200'">
+            {{ t.label }} <span class="font-mono">{{ studioCounts[t.key] }}</span>
+          </button>
+        </div>
+        <div class="bg-white border border-gray-200 rounded-lg px-2.5 py-2 text-[11px] text-gray-500 space-y-1">
+          <div class="flex justify-between gap-2"><span>今日新增 <b class="text-gray-800">{{ intakeStats.today.total }}</b>（板橋 {{ intakeStats.today.板橋 }}・台中 {{ intakeStats.today.台中 }}・未標記 {{ intakeStats.today.未標記 }}）</span>
+            <select v-model="sortMode" class="text-[11px] border border-gray-200 rounded px-1 py-0.5 bg-white text-gray-600">
+              <option value="service">依服務日期</option><option value="created">依下單時間</option>
+            </select></div>
+          <div>本週新增 <b class="text-gray-800">{{ intakeStats.week.total }}</b>（板橋 {{ intakeStats.week.板橋 }}・台中 {{ intakeStats.week.台中 }}・未標記 {{ intakeStats.week.未標記 }}）・台中本週 {{ intakeStats.week.台中 }}</div>
+          <div class="text-gray-400">統計含官網未付款，排除取消／退款／測試／重複單；工作室含系統推測，確認後以標記為準。</div>
+        </div>
         <!-- 小月曆 -->
         <div class="bg-white p-2 rounded-lg border border-gray-200">
           <div class="flex justify-between items-center px-1 pb-1">
@@ -156,6 +171,7 @@
                   :class="o._src==='OFFICIAL' ? 'bg-blue-50 text-blue-600 border-blue-100' : 'bg-emerald-50 text-emerald-600 border-emerald-100'">
               {{ o._src==='OFFICIAL' ? ('官網・'+(o.delivery||'訂單')) : o.category }}
             </span>
+            <span class="text-[10px] px-1.5 py-0.5 rounded font-bold border" :class="o.studio==='台中' ? 'bg-purple-50 text-purple-600 border-purple-100' : o.studio==='板橋' ? 'bg-amber-50 text-amber-700 border-amber-100' : 'bg-gray-50 text-gray-400 border-gray-200'">{{ o.studio ? o.studio+(o.studioConfirmed?'':'・推測') : '未標記' }}</span>
             <span class="ml-auto text-[10px] px-2 py-0.5 rounded-full font-bold" :class="payBadge(o)">{{ o.payment || '—' }}</span>
           </div>
           <div class="flex justify-between items-center">
@@ -169,6 +185,16 @@
           </div>
           <div class="text-xs text-gray-400 mt-1 truncate">📍 {{ o.address || '—' }}</div>
           <div v-if="o.addons && o.addons.length" class="text-xs text-amber-600 font-bold mt-1 truncate">＋加購：{{ o.addons.map(a=>a.item).join('、') }}</div>
+          <div v-if="canConfirmStudio(o)" class="mt-1.5 flex gap-1.5" @click.stop>
+            <template v-if="o.studioGuess">
+              <button @click="confirmStudio(o,o.studioGuess)" :disabled="savingStudio" class="text-[11px] font-bold px-2 py-1 rounded-lg bg-gray-800 text-white disabled:opacity-50">確認{{ o.studioGuess }}</button>
+              <button @click="confirmStudio(o,o.studioGuess==='板橋'?'台中':'板橋')" :disabled="savingStudio" class="text-[11px] font-bold px-2 py-1 rounded-lg bg-white border border-gray-200 text-gray-500 disabled:opacity-50">改{{ o.studioGuess==='板橋'?'台中':'板橋' }}</button>
+            </template>
+            <template v-else>
+              <button @click="confirmStudio(o,'板橋')" :disabled="savingStudio" class="text-[11px] font-bold px-2 py-1 rounded-lg bg-white border border-gray-200 text-gray-600 disabled:opacity-50">標板橋</button>
+              <button @click="confirmStudio(o,'台中')" :disabled="savingStudio" class="text-[11px] font-bold px-2 py-1 rounded-lg bg-white border border-gray-200 text-gray-600 disabled:opacity-50">標台中</button>
+            </template>
+          </div>
           <div class="mt-2 pt-2 border-t border-gray-100 flex justify-between text-xs">
             <span class="text-gray-400">總額：{{ o.amount>0 ? 'NT$ '+formatMoney(o.amount) : '待報價' }}</span>
             <span v-if="o.amount>0" class="font-bold" :class="o.balance>0 ? 'text-red-400' : 'text-green-500'">
@@ -231,6 +257,11 @@
                 <div v-if="selected.venue && selected.venue.length>1" class="text-gray-500 text-xs">場地/車款：{{ selected.venue }}</div>
                 <div v-if="selected.itemType" class="text-gray-500 text-xs">品項：{{ selected.itemType }}</div>
                 <div v-if="selected.remark" class="text-gray-500 text-xs whitespace-pre-wrap">備註：{{ selected.remark }}</div>
+                <div class="text-gray-500 text-xs">工作室：<b class="text-gray-700">{{ selected.studio || '未標記' }}{{ selected.studio && !selected.studioConfirmed ? '（系統推測，待確認）' : '' }}</b><span v-if="selected.createdLabel">・下單 {{ selected.createdLabel }}</span></div>
+                <div v-if="canConfirmStudio(selected)" class="flex gap-1.5 pt-0.5">
+                  <button @click="confirmStudio(selected,'板橋')" :disabled="savingStudio" class="text-[11px] font-bold px-2.5 py-1.5 rounded-lg disabled:opacity-50" :class="selected.studioGuess==='板橋' ? 'bg-gray-800 text-white' : 'bg-white border border-gray-200 text-gray-600'">確認板橋</button>
+                  <button @click="confirmStudio(selected,'台中')" :disabled="savingStudio" class="text-[11px] font-bold px-2.5 py-1.5 rounded-lg disabled:opacity-50" :class="selected.studioGuess==='台中' ? 'bg-gray-800 text-white' : 'bg-white border border-gray-200 text-gray-600'">確認台中</button>
+                </div>
               </div>
               <!-- 金額 -->
               <div class="bg-yellow-50/60 border border-yellow-100 rounded-xl p-3.5 space-y-1.5">
@@ -726,12 +757,50 @@ function mergeAddonRemark(remark, addons){
   return [base, ...addonRemarkLines(addons)].filter(Boolean).join('\n') || '-';
 }
 
+/* ===== 工作室標記與下單時間（廣告效益統計）=====
+   已確認：官網 Y欄「工作室標記」/ 評論店家；LINE 狀態後綴「・板橋/台中」（完成單既有格式沿用）。
+   未確認時依配送方式/類別/地點推測；外縣市佈置與寄送/超商判斷不了留未標記，不硬猜。 */
+function guessStudio(o){
+  const addr = String(o.address||''), delivery = String(o.delivery||''), cat = String(o.category||'');
+  if(/台中工作室|台中門市/.test(addr)) return '台中';
+  if(/板橋工作室/.test(addr)) return '板橋';
+  if(delivery.includes('台中專車')) return '台中';
+  if(delivery.includes('雙北專車')) return '板橋';
+  const inTaichung = /台中市|臺中市/.test(addr), inTaipei = /台北市|臺北市|新北市/.test(addr);
+  if(cat==='工作室取貨' || cat==='後車廂佈置'){
+    if(addr.includes('台中')) return '台中';
+    if(addr.includes('板橋')) return '板橋';
+    return '';
+  }
+  if(delivery==='寄送' || delivery==='超商取貨' || delivery==='貨運宅配') return '';
+  if(inTaichung) return '台中';
+  if(inTaipei) return '板橋';
+  return '';
+}
+function parseCreated(v){
+  if(!v) return null;
+  let s = String(v).trim();
+  const m = s.match(/^(\d{4})[\/-](\d{1,2})[\/-](\d{1,2})\s+(上午|下午)\s*(\d{1,2}):(\d{2})(?::(\d{2}))?/);
+  if(m){ let h=+m[5]%12; if(m[4]==='下午') h+=12;
+    return new Date(+m[1],+m[2]-1,+m[3],h,+m[6],+(m[7]||0)); }
+  const d = new Date(s);
+  return isNaN(d) ? null : d;
+}
+function createdLabelOf(d, exact){
+  if(!d) return '';
+  const p = n => String(n).padStart(2,'0');
+  const base = `${d.getFullYear()}/${p(d.getMonth()+1)}/${p(d.getDate())}`;
+  return exact ? `${base} ${p(d.getHours())}:${p(d.getMinutes())}` : base+'（日期）';
+}
+
 createApp({
   setup(){
     const ordersBySrc = ref({ OFFICIAL:[], MILU:[] });
     const sysStatus = ref({ OFFICIAL:{state:'loading',count:0}, MILU:{state:'loading',count:0} });
     const lastUpdated = ref('');
     const searchQuery = ref(''), category = ref('全部'), statusTab = ref('ALL');
+    const studioFilter = ref('ALL'), sortMode = ref('service'), savingStudio = ref(false);
+    const studioTabs = [{key:'ALL',label:'全部'},{key:'板橋',label:'板橋'},{key:'台中',label:'台中'},{key:'UNMARKED',label:'未標記'}];
     const filterDate = ref(''), showAll = ref(false), selected = ref(null), copied = ref(false);
     const isEditing = ref(false), editForm = ref({}), saving = ref(false);
     const syncingPicking = ref(false), toast = ref(null);
@@ -753,6 +822,13 @@ createApp({
     const orders = computed(()=> [...ordersBySrc.value.OFFICIAL, ...ordersBySrc.value.MILU]);
     const loadingAny = computed(()=> Object.values(sysStatus.value).some(s=>s.state==='loading'));
 
+    function studioFields({address, delivery, category, confirmed, createdRaw, createdExact}){
+      const studioConfirmed = ['板橋','台中'].includes(confirmed) ? confirmed : '';
+      const studioGuess = studioConfirmed ? '' : guessStudio({address, delivery, category});
+      const createdAt = parseCreated(createdRaw);
+      return { studioConfirmed, studioGuess, studio: studioConfirmed || studioGuess,
+               createdAt, createdLabel: createdLabelOf(createdAt, createdExact) };
+    }
     function normalizeOfficial(o){
       const originalAmount = parseMoney(findVal(o,'amount'));
       const addons = parseAddons(o['加購紀錄']);
@@ -778,7 +854,11 @@ createApp({
         reviewCode: String(o['評論優惠碼'] || '').trim(),
         reviewDiscount: parseMoney(o['評論折抵']),
         reviewExpiry: String(o['評論期限'] || '').trim(),
-        reviewSendStatus: String(o['評論傳送狀態'] || '').trim() };
+        reviewSendStatus: String(o['評論傳送狀態'] || '').trim(),
+        ...studioFields({ address:findVal(o,'address'), delivery:String(o['配送方式']||''), category:'官網訂單',
+          confirmed:String(o['工作室標記']||'').trim() || String(o['評論店家']||'').trim(),
+          createdRaw:String(o['下單時間']||'').trim() || String(o['支付日期']||'').trim(),
+          createdExact: !!String(o['下單時間']||'').trim() }) };
     }
     function normalizeMilu(row){
       /* MILU 列欄位：0編號 2 LINE名 3聯絡人 4電話 5日期 6時間 7地點 8服務 10付款狀態
@@ -791,7 +871,10 @@ createApp({
         picking:String(row[21]||''), amount, received,
         balance: row[13]!==''&&row[13]!=null ? parseMoney(row[13]) : Math.max(amount-received,0),
         venue:String(row[18]||''), quote:String(row[20]||''), addons:[], originalAmount:amount,
-        userId:String(row[9]||''), statusCode:miluStatusCode(row[10]) };
+        userId:String(row[9]||''), statusCode:miluStatusCode(row[10]),
+        ...studioFields({ address:String(row[7]||''), delivery:'', category:String(row[row.length-1]||row[8]||''),
+          confirmed:(String(row[10]||'').match(/・(板橋|台中)/)||[])[1] || (['板橋','台中'].includes(String(row[22]||'').trim()) ? String(row[22]).trim() : ''),
+          createdRaw:String(row[1]||''), createdExact:true }) };
     }
 
     const fetchInFlight = {};
@@ -872,9 +955,72 @@ createApp({
       UNPAID: baseList.value.filter(o=>!isPaid(o)&&!/已取消/.test(o.payment)).length,
       PAID: baseList.value.filter(isPaid).length
     }));
+    const studioCounts = computed(()=>({
+      ALL: baseList.value.length,
+      '板橋': baseList.value.filter(o=>o.studio==='板橋').length,
+      '台中': baseList.value.filter(o=>o.studio==='台中').length,
+      UNMARKED: baseList.value.filter(o=>!o.studio).length
+    }));
+    /* 進單統計：所有進單（含官網未付款），排除取消/退款/測試/重複；本週=週一至今日 */
+    const intakeStats = computed(()=>{
+      const nowD = new Date(); const today0 = new Date(nowD.getFullYear(),nowD.getMonth(),nowD.getDate());
+      const monday = new Date(today0); monday.setDate(monday.getDate() - ((today0.getDay()+6)%7));
+      const seenId = new Set(), seenDup = new Set();
+      const blank = () => ({total:0,'板橋':0,'台中':0,'未標記':0});
+      const today = blank(), week = blank();
+      for(const o of orders.value){
+        if(!o.createdAt) continue;
+        if(/已取消|已退款|取消|退款/.test(o.payment||'')) continue;
+        if(/TEST|測試/i.test([o.name,o.lineName].join(' '))) continue;
+        const idKey = o._src+'-'+o.id;
+        if(o.id && seenId.has(idKey)) continue; seenId.add(idKey);
+        const dupKey = [o._src,o.phone,o.date,o.time,o.amount].join('|');
+        if(o.phone && o.date && seenDup.has(dupKey) &&
+           Math.abs(o.createdAt - (seenDup.get(dupKey+'_t')||0)) < 10*60*1000) continue;
+        if(o.phone && o.date){ seenDup.add(dupKey); seenDup.set(dupKey+'_t', +o.createdAt); }
+        const bucket = o.studio || '未標記';
+        if(o.createdAt >= monday){ week.total++; week[bucket]++; }
+        if(o.createdAt >= today0){ today.total++; today[bucket]++; }
+      }
+      return { today, week };
+    });
+    const canConfirmStudio = o => !!o && !o.studioConfirmed &&
+      !/已取消|已退款/.test(o.payment||'') &&
+      !(o._src==='MILU' && o.statusCode==='COMPLETED'); /* 已完成LINE單改狀態後綴會觸發評論邀請偵測，不在此確認 */
+    async function confirmStudio(o, store){
+      if(!o || savingStudio.value || !['板橋','台中'].includes(store)) return;
+      savingStudio.value = true;
+      try{
+        if(o._src==='OFFICIAL'){
+          const resp = await fetch(CONFIG.OFFICIAL.url, { method:'POST',
+            headers:{ 'Content-Type':'text/plain;charset=utf-8' },
+            body: JSON.stringify({ action:'updateOrder',
+              data:{ ID_KEY:'#'+String(o.id).replace(/^#+/,''),
+                payload:{ '工作室標記':store } } }) });
+          const result = await resp.json().catch(()=>null);
+          if(!result || result.status!=='success') throw new Error('後端未回傳成功');
+          await fetchSource(CONFIG.OFFICIAL);
+          const fresh = ordersBySrc.value.OFFICIAL.find(x=>x._key===o._key);
+          if(!fresh || fresh.studioConfirmed !== store) throw new Error('讀回驗證失敗');
+          if(selected.value && selected.value._key===o._key) selected.value = fresh;
+        }else{
+          const base = statusTextOf(o.statusCode);
+          const payload = buildMiluPayload(o, {}, `${base}・${store}`, false, null, false);
+          await postMilu(payload, null, false);
+          const verified = await verifySavedAmount(o.id, o.category, payload.price, payload.received, o.statusCode);
+          const fresh = ordersBySrc.value.MILU.find(x=>x._key===o._key);
+          if(!verified || !fresh || fresh.studioConfirmed !== store) throw new Error('讀回驗證失敗');
+          if(selected.value && selected.value._key===o._key) selected.value = fresh;
+        }
+        showToast(`已標記${store}工作室`);
+      }catch(e){ showToast('標記失敗：'+e.message, false); }
+      savingStudio.value = false;
+    }
     const filteredList = computed(()=>{
       let r = baseList.value;
       if(category.value!=='全部') r = r.filter(o=>o.category===category.value);
+      if(studioFilter.value==='UNMARKED') r = r.filter(o=>!o.studio);
+      else if(studioFilter.value!=='ALL') r = r.filter(o=>o.studio===studioFilter.value);
       if(statusTab.value==='UNPAID') r = r.filter(o=>!isPaid(o)&&!/已取消/.test(o.payment));
       if(statusTab.value==='PAID') r = r.filter(isPaid);
       if(filterDate.value) r = r.filter(o=>o.date===filterDate.value);
@@ -885,6 +1031,8 @@ createApp({
         const q = searchQuery.value.toLowerCase();
         r = r.filter(o=> [o.id,o.name,o.phone,o.lineName||'',...(o.addons||[]).flatMap(a=>[a.item,a.note])].some(v=>String(v).toLowerCase().includes(q)));
       }
+      if(sortMode.value==='created')
+        return [...r].sort((a,b)=> (b.createdAt||0) - (a.createdAt||0));
       return [...r].sort((a,b)=> (a.date+a.time).localeCompare(b.date+b.time));
     });
 
@@ -1088,7 +1236,7 @@ createApp({
       try{
         const f = editForm.value;
         const flex = buildRichFlexMessage(toDashOrder(o, f), 'UPDATE');
-        const payload = buildMiluPayload(o, f, statusTextOf(o.statusCode), canNotify, flex,
+        const payload = buildMiluPayload(o, f, statusTextOf(o.statusCode) + (o.studioConfirmed ? '・'+o.studioConfirmed : ''), canNotify, flex,
           o.statusCode==='CONFIRMED' || o.statusCode==='COMPLETED');
         if(canNotify) payload.message.altText = `資料更新：${o.category}`;
         await postMilu(payload, flex, canNotify);
@@ -1183,15 +1331,15 @@ createApp({
       const hasUserId = Boolean(o.userId);
       const actionLabel = { CONFIRM:'確認收款', PAYMENT_REQUEST:'發送付款資訊', COMPLETE:'完成訂單', CANCEL:'取消訂單' }[actionType] || actionType;
       /* 完成時選接單店家（外縣市也由人員選），隔天自動傳該店評論邀請＋老客優惠碼 */
-      let reviewStore = '';
-      if(actionType === 'COMPLETE'){
+      let reviewStore = o.studioConfirmed || '';
+      if(actionType === 'COMPLETE' && !reviewStore){
         const pick = await Swal.fire({
           title:'這單是哪家店接的？',
           text: hasUserId ? '完成後隔天會自動傳該店的 Google 評論邀請＋老客優惠碼給客人'
                           : '此單無 LINE ID，只會記錄評論邀請、不傳送',
           input:'select',
           inputOptions:{ '板橋':'板橋店', '台中':'台中店' },
-          inputPlaceholder:'請選擇店家',
+          inputPlaceholder:'請選擇店家', inputValue:o.studioGuess || '',
           showCancelButton:true, confirmButtonText:'完成訂單', cancelButtonText:'取消',
           inputValidator: v => !v && '請先選擇店家'
         });
@@ -1211,8 +1359,9 @@ createApp({
         Swal.fire({ title:'處理中...', text: hasUserId ? '正在發送通知並更新資料' : '正在更新資料',
                     allowOutsideClick:false, didOpen:() => Swal.showLoading() });
         const flex = buildRichFlexMessage(toDashOrder(o), actionType);
-        const statusText = actionType==='COMPLETE' && reviewStore
-          ? `${STATUS_TEXT[actionType]}・${reviewStore}` : STATUS_TEXT[actionType];
+        const statusText = (actionType==='COMPLETE' && reviewStore)
+          ? `${STATUS_TEXT[actionType]}・${reviewStore}`
+          : STATUS_TEXT[actionType] + (o.studioConfirmed ? '・'+o.studioConfirmed : '');
         const payload = buildMiluPayload(o, {}, statusText, hasUserId, flex,
           actionType==='CONFIRM');
         await postMilu(payload, flex, hasUserId);
@@ -1243,18 +1392,21 @@ createApp({
     async function completeOfficialReview(){
       const o = selected.value;
       if(!o || o._src!=='OFFICIAL' || saving.value) return;
-      const pick = await Swal.fire({
-        title:'這單是哪家店接的？',
-        text: o.userId ? '完成後隔天會自動傳該店的 Google 評論邀請＋老客優惠碼給客人'
-                       : '此單無 LINE ID，只會記錄評論邀請、不傳送',
-        input:'select',
-        inputOptions:{ '板橋':'板橋店', '台中':'台中店' },
-        inputPlaceholder:'請選擇店家',
-        showCancelButton:true, confirmButtonText:'完成訂單', cancelButtonText:'取消',
-        inputValidator: v => !v && '請先選擇店家'
-      });
-      if(!pick.isConfirmed || !pick.value) return;
-      const store = pick.value;
+      let store = o.studioConfirmed || '';
+      if(!store){
+        const pick = await Swal.fire({
+          title:'這單是哪家店接的？',
+          text: o.userId ? '完成後隔天會自動傳該店的 Google 評論邀請＋老客優惠碼給客人'
+                         : '此單無 LINE ID，只會記錄評論邀請、不傳送',
+          input:'select',
+          inputOptions:{ '板橋':'板橋店', '台中':'台中店' },
+          inputPlaceholder:'請選擇店家', inputValue:o.studioGuess || '',
+          showCancelButton:true, confirmButtonText:'完成訂單', cancelButtonText:'取消',
+          inputValidator: v => !v && '請先選擇店家'
+        });
+        if(!pick.isConfirmed || !pick.value) return;
+        store = pick.value;
+      }
       const code = makeReviewCode(o.id);
       const discount = reviewDiscountFor(o.delivery, o.amount);
       const expiry = reviewExpiryDate();
@@ -1264,7 +1416,7 @@ createApp({
           method:'POST', headers:{ 'Content-Type':'text/plain;charset=utf-8' },
           body: JSON.stringify({ action:'updateOrder',
             data:{ ID_KEY:'#'+String(o.id).replace(/^#+/,''),
-              payload:{ '評論店家':store, '評論優惠碼':code, '評論折抵':discount,
+              payload:{ '工作室標記':store, '評論店家':store, '評論優惠碼':code, '評論折抵':discount,
                         '評論期限':expiry, '評論傳送狀態': o.userId ? '待傳送' : '無 LINE ID，只記錄' } } })
         });
         const result = await resp.json().catch(()=>null);
@@ -1354,6 +1506,7 @@ createApp({
       periodTags, studioPickup, timeSlots, isTimeSlotService, getLabel,
       startEdit, cancelEdit, saveEdit, fillFullPayment, updateOrderStatus, copyOrder, completeOfficialReview,
       showAddonForm, addonForm, savingAddon, saveAddon,
+      studioFilter, studioTabs, studioCounts, intakeStats, sortMode, savingStudio, canConfirmStudio, confirmStudio,
       updatePicking, backToList };
   }
 }).mount('#app');
